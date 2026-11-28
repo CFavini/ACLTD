@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Reference adapter (`adapters/reference/`, reference only, not production):
+  AES-256-GCM encrypt/decrypt hooks, key service (permission-checked file or OS
+  keyring, HKDF purpose keys), SQLite signed append-only witness for
+  `on_head`/`expected_head` with a whole-set rollback demonstration test.
+- Reference MCP server (`mcp/`): read-only resources, safe resume and incident
+  prompts, and validate/checkpoint/restore tools gated by human elicitation
+  bound to a declared plan code. `external_action_allowed` stays 0.
+- `pyproject.toml`: `reference` and `keyring` extras for this layer only; CI job
+  `reference-layer`. Core (`skill/acltd`) unchanged; quick_validate still 61/61.
+
 ## 2.0.0 - Stable (2026-11-25)
 
 - Accepted by the maintainer on 2026-11-25 after field tests on the target hardware: network loss, power loss and forced shutdown.

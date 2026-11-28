@@ -111,6 +111,15 @@ ACLTD is designed to align with MCP as a future interface boundary:
 
 See [MCP Alignment](docs/MCP_ALIGNMENT.md).
 
+### Reference adapter and MCP server
+
+A generic, **reference-only** integration lives outside the core in
+`adapters/reference/` and `mcp/`: AES-256-GCM cipher hooks, a key service,
+an external witness that detects whole-set rollback, and an MCP server whose
+tools run only after human approval. It has its own extras
+(`pip install ".[reference]"`); the core stays stdlib-only and unchanged.
+See [Reference Adapter](docs/REFERENCE_ADAPTER.md).
+
 ## Repository Policy
 
 This project welcomes open-source collaboration through issues, discussions, branches, forks, and pull requests. Direct commits to `main` are not allowed.
