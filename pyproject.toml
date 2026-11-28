@@ -20,6 +20,25 @@ keywords = [
   "hash-chain"
 ]
 
+# Extras for the REFERENCE layer only (adapters/reference, mcp). The audited core
+# in skill/acltd stays stdlib-only and never imports these.
+[project.optional-dependencies]
+reference = [
+  "cryptography>=42",
+  "mcp>=2.3,<3",
+  "pywin32>=306; sys_platform == 'win32'",
+]
+keyring = ["keyring>=25"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# Nothing is packaged: the core ships as the skill folder and the reference layer
+# runs from the checkout. `pip install ".[reference]"` only pulls the extras.
+packages = []
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

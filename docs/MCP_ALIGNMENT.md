@@ -32,3 +32,9 @@ These names are proposals only:
 - `acltd_incident_report`
 
 Every mutating tool should declare its scope, required files, expected writes, and human approval requirement before execution.
+
+## Reference Implementation
+
+A reference-only MCP server following these rules lives in `mcp/`, built on the
+reference adapter in `adapters/reference/`. It is outside the core and not a
+production component. See [Reference Adapter](REFERENCE_ADAPTER.md).

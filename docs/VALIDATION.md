@@ -71,6 +71,17 @@ journal with a `migration` record (legacy head, count, approver and
 `legacy_authenticated=false`). Legacy checkpoint state must be reviewed and
 written again as a 2.0 checkpoint by the caller.
 
+## Reference layer (outside the core)
+
+The reference adapter and MCP server in `adapters/reference/` and `mcp/` are
+validated separately with their own dependencies; they do not change any core
+result above. See [Reference Adapter](REFERENCE_ADAPTER.md).
+
+| Suite | Result | Evidence |
+| --- | --- | --- |
+| Reference adapter + MCP | cipher, key service, witness, whole-set rollback demonstration, MCP resources/prompts/human-gated tools, stdio smoke test | `tests/evidence/reference-adapter-2.0.txt` |
+| Core quick validate on the same branch | manifest, sidecar, compile, ASCII and self-test 61/61 PASS | `tests/evidence/quick-2.0-reference-branch.txt` |
+
 ## Reproduce
 
 From the repository root, with an exclusive temporary directory for attacks:
