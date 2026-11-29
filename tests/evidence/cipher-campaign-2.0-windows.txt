@@ -1,0 +1,9 @@
+# ACLTD reference cipher hostile campaign - REFERENCE ONLY, not production
+# {"acltd_core": "2.0.0", "core_manifest_sha256": "2639a61d7276731a412dbc4d04e0f3d58bc4cd6dfbc97be32d7821cdeb579e8b", "cryptography": "50.0.2", "platform": "Windows-11-10.0.26300-SP0", "python": "3.12.10", "reference_adapter": "0.1.0"}
+PASS K1_byte_mutations  | volume=23460 accepted=0 raw_exceptions=0
+PASS K2_wrong_key_and_aad  | volume=4011 accepted=0 raw_exceptions=0
+PASS K3_truncation_and_splice  | volume=321 accepted=0 raw_exceptions=0
+PASS K4_nonce_freshness  | volume=20204 accepted=- unique=20000/20000 chi2=238.69 bit_sigma=2.645 forced_reuse_detected=True
+PASS K5_core_mac_binding  | volume=2594 accepted=0 refused_by_core_mac=1296
+FORJAS ACEITAS: 0
+RESULTADO: 5/5 campanhas aprovadas, 50590 ataques, 24.7s

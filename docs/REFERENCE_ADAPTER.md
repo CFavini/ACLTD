@@ -13,9 +13,10 @@ integration adapters"). This layer is one concrete, generic implementation of
 those contracts, plus an MCP server built on it, following
 [MCP Alignment](MCP_ALIGNMENT.md).
 
-The audited core is untouched. `skill/acltd/scripts`, `SKILL.md`, `references/`
-and the manifest are imported read-only; `quick_validate.py` still reports
-61/61 and a matching manifest. The core stays stdlib-only. The extra
+This layer imports the audited core read-only (`skill/acltd/scripts`, `SKILL.md`,
+`references/` and the manifest) and never modifies it. The only core change since
+this layer was added is the audited Windows directory flush (T59, see the
+CHANGELOG); `quick_validate.py` now reports 62/62 and a matching manifest. The core stays stdlib-only. The extra
 dependencies (`cryptography`, `mcp`, `pywin32` on Windows, optional `keyring`)
 exist only for this layer, declared as the `reference` and `keyring` extras in
 `pyproject.toml`.
@@ -32,6 +33,7 @@ adapters/reference/
     adapter.py    fail-closed wiring of the three around the core
     admin.py      operator CLI: init-key, status, reconcile (never exposed via MCP)
   tests/          cipher, vault, witness, rollback demonstration, adapter flow
+  campaign/       cipher_campaign.py: hostile campaign against the cipher hooks
   run_tests.py    runs both suites, prints PASS/FAIL lines and RESULTADO
 mcp/
   acltd_mcp/      MCP server (server.py), approval gate (approval.py), stdio entry
@@ -43,11 +45,13 @@ mcp/
 ```bash
 python -m pip install ".[reference,keyring]"   # extras only; nothing is packaged
 python adapters/reference/run_tests.py
-cd skill/acltd/scripts && python quick_validate.py   # core: still 61/61
+python adapters/reference/campaign/cipher_campaign.py   # forgeries accepted must be 0
+cd skill/acltd/scripts && python quick_validate.py      # core: 62/62
 ```
 
 CI runs the core job unchanged and a separate `reference-layer` job (Ubuntu and
-Windows, Python 3.11 and 3.12) that installs the extras and runs the suite.
+Windows, Python 3.11 and 3.12) that installs the extras, runs the suite and then
+the hostile cipher campaign.
 
 ## Contract mapping
 
@@ -76,6 +80,41 @@ through its MAC; the binding adds a second, independent check.
 Limits: random nonces call for staying well below 2^32 encryptions per key. The
 blob has no key-id or rotation scheme. Metadata the core keeps in clear (schema,
 kind, seq, timestamps, sizes) stays visible.
+
+## Hostile cipher campaign (`campaign/cipher_campaign.py`)
+
+The campaign attacks the AES-256-GCM hooks in volume, through the cipher and
+through the unmodified core. Every attempt must fail closed: `decrypt` raises
+`CipherError`, or `verify_chain` returns `ok=False`. Any accepted attempt counts
+as a forgery, and the run exits nonzero unless `forgeries_accepted` is 0. Each
+campaign also runs a positive control (the untouched blob decrypts, the
+untouched ledger verifies), so a broken harness cannot pass by refusing
+everything.
+
+| Campaign | Attack | Attempts per run |
+| --- | --- | --- |
+| K1 byte mutations | Every byte of version, nonce, ciphertext and tag XORed with each of the 255 nonzero masks | 23,460 |
+| K2 wrong key / AAD | 2,000 random keys; the `ledger-mac` and `witness-mac` HKDF keys, another mission's AEAD key and the raw master used as AEAD key; 2,000 random contexts plus near-miss contexts; a blob from another mission | 4,011 |
+| K3 truncation / splice | Every truncation length, every dropped prefix, 128 extensions, nonce and tag spliced from another blob, zeroed tag or body, wrong types | 321 |
+| K4 nonce freshness | 20,000 encryptions: all nonces and ciphertexts distinct, byte chi-square (df 255, limit 400), per-bit bias (limit 6 sigma); 200 ledger appends with no duplicate nonce; forced reuse | 20,204 |
+| K5 core MAC binding | Each byte of the ciphertext in a middle ledger line and in the head line, 9 masks each, written back with the old entry hash and with a recomputed SHA256 entry hash; a valid ciphertext moved from another line | 2,594 |
+
+Nonce reuse. The cipher draws a fresh 96-bit nonce from `os.urandom` on every
+call and keeps no state, so it cannot refuse a reused nonce by itself. K4 forces
+reuse by pinning `os.urandom` and shows that `audit_nonces` detects the
+duplicate on raw blobs and on a real encrypted ledger. It also shows the
+consequence: the two ciphertext bodies XOR to `plaintext1 XOR plaintext2`. An
+integrator that cannot trust its random source should run the same audit over
+its ledgers or use a nonce-misuse-resistant AEAD.
+
+Core binding. With the old entry hash, the core refuses with `hash adulterado`.
+When the attacker recomputes the unkeyed entry hash, the core refuses with
+`entrada: MAC invalido`. The HMAC covers the base64 ciphertext, so a forger
+without the ledger key cannot make a tampered ciphertext verify.
+
+Evidence: `tests/evidence/cipher-campaign-2.0-windows.{json,txt}` and
+`tests/evidence/cipher-campaign-2.0-linux-debian13.{json,txt}`: 50,590 attempts
+each, 0 forgeries accepted. CI runs the campaign on Ubuntu and Windows.
 
 ## Key service (`vault.py`)
 

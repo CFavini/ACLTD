@@ -280,6 +280,53 @@ def t54_c5(d):
     return paired and posix, "3 replacements each followed by directory sync; simulated POSIX open/fsync/close"
 
 
+def t59_c5_windows_directory_flush(d):
+    L, C, P = modules()
+    if not hasattr(L, "ctypes"):
+        return False, "Windows directory flush missing (no ctypes path)"
+    def fake_ctypes(create=77, flush=1):
+        fc = mock.Mock(name="ctypes")
+        k32 = fc.WinDLL.return_value
+        k32.CreateFileW.return_value = create
+        k32.FlushFileBuffers.return_value = flush
+        k32.CloseHandle.return_value = 1
+        fc.get_last_error.return_value = 5
+        fc.WinError.side_effect = lambda code: OSError(code, "simulated Windows error")
+        return fc, k32
+    fake_os = mock.Mock(name="nt_os", spec=["name", "path"])
+    fake_os.name = "nt"; fake_os.path = os.path
+    target = str(d / "checkpoint.json"); parent = os.path.dirname(os.path.abspath(target))
+    fc, k32 = fake_ctypes()
+    with mock.patch.object(L, "os", fake_os), mock.patch.object(L, "ctypes", fc):
+        L.fsync_directory(target)
+    args = k32.CreateFileW.call_args[0] if k32.CreateFileW.call_count == 1 else ()
+    opened = (len(args) == 7 and args[0] == parent and args[1] & 0x80000000 and args[1] & 0x40000000
+              and args[4] == 3 and args[5] & 0x02000000)
+    flushed = (k32.FlushFileBuffers.call_args == mock.call(77) and k32.CloseHandle.call_args == mock.call(77))
+    fc, k32 = fake_ctypes(flush=0)
+    with mock.patch.object(L, "os", fake_os), mock.patch.object(L, "ctypes", fc):
+        try:
+            L.fsync_directory(target); flush_fail = False
+        except OSError:
+            flush_fail = k32.CloseHandle.call_args == mock.call(77)
+    fc, k32 = fake_ctypes(create=L._INVALID_HANDLE)
+    with mock.patch.object(L, "os", fake_os), mock.patch.object(L, "ctypes", fc):
+        try:
+            L.fsync_directory(target); open_fail = False
+        except OSError:
+            open_fail = k32.FlushFileBuffers.call_count == 0 and k32.CloseHandle.call_count == 0
+    with mock.patch.object(L, "fsync_directory", side_effect=OSError(5, "simulated flush failure")):
+        try:
+            call(L.append_entry, str(d / "l.jsonl"), "note", {}); wrapped = False
+        except L.LedgerError:
+            wrapped = True
+    real = "real flush skipped (not Windows)"
+    if os.name == "nt":
+        L.fsync_directory(target); real = "real FlushFileBuffers on NTFS directory ok"
+    ok = bool(opened and flushed and flush_fail and open_fail and wrapped)
+    return ok, "simulated Windows CreateFileW(BACKUP_SEMANTICS)/FlushFileBuffers/CloseHandle; failures raise and close; append fails closed; " + real
+
+
 def t55_v5(d):
     L, C, P = modules()
     if "encrypt" not in inspect.signature(L.append_entry).parameters:
@@ -401,7 +448,8 @@ CASES = [("T47_V1_HMAC", "V1", t47_v1), ("T48_V2_prompt_channels", "V2", t48_v2)
          ("T53_C4_incremental", "C4", t53_c4), ("T54_C5_directory_fsync", "C5", t54_c5),
          ("T55_V5_cipher_hooks", "V5", t55_v5), ("T56_legacy_migration", "migration", t56_migration),
          ("T57_fail_closed_edges", "edge", t57_fail_closed_edges),
-         ("T58_encrypted_phase_recovery", "cipher_recovery", t58_encrypted_phase_recovery)]
+         ("T58_encrypted_phase_recovery", "cipher_recovery", t58_encrypted_phase_recovery),
+         ("T59_C5_windows_directory_flush", "C5", t59_c5_windows_directory_flush)]
 
 
 def run_regressions(selected=None):

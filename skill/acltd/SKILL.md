@@ -85,8 +85,10 @@ bateria completa in acltd_selftest.py (including cross-version regressions).
 acltd_campaign.py --update-reference refreshes the extended hostile campaign.
 All Python scripts are ASCII and standard-library-only, portable on Python 3.11+.
 
-After every os.replace, POSIX fsyncs the containing directory. Windows stdlib
-provides file fsync and atomic replace, but no equivalent directory flush. Neither
+After every os.replace the containing directory is flushed: POSIX fsyncs it;
+Windows opens it with CreateFileW(FILE_FLAG_BACKUP_SEMANTICS) through ctypes
+and calls FlushFileBuffers (the handle needs GENERIC_WRITE; GENERIC_READ alone
+is refused by NTFS). A failed flush raises and the write fails closed. Neither
 a mock nor process termination proves power-loss durability on its own; field
 tests on the target hardware covered network loss, power loss and forced shutdown.
 See references/PROTOCOLO_ACLTD.md, SECURITY.md and docs/ARCHITECTURE.md.

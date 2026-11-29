@@ -2,6 +2,7 @@
 """ACLTD 2.0 authenticated append-only ledger. Standard library only."""
 import base64
 from contextlib import contextmanager
+import ctypes
 import hashlib
 import hmac
 import json
@@ -152,14 +153,47 @@ def ledger_lock(ledger_path, timeout=10.0):
         raise LedgerError("I/O lock: " + str(e)) from None
 
 
+_GENERIC_READ = 0x80000000
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_ALL = 0x00000007
+_OPEN_EXISTING = 3
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
+
+
+def _flush_directory_windows(dirpath):
+    # FlushFileBuffers needs write access: on NTFS a GENERIC_READ-only
+    # directory handle fails with ERROR_ACCESS_DENIED (5).
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = (ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+                                ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                ctypes.c_void_p)
+    k32.CreateFileW.restype = ctypes.c_void_p
+    k32.FlushFileBuffers.argtypes = (ctypes.c_void_p,)
+    k32.FlushFileBuffers.restype = ctypes.c_int
+    k32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    k32.CloseHandle.restype = ctypes.c_int
+    handle = k32.CreateFileW(dirpath, _GENERIC_READ | _GENERIC_WRITE, _FILE_SHARE_ALL,
+                             None, _OPEN_EXISTING, _FILE_FLAG_BACKUP_SEMANTICS, None)
+    if handle is None or handle == _INVALID_HANDLE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not k32.FlushFileBuffers(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k32.CloseHandle(handle)
+
+
 def fsync_directory(path):
-    """POSIX rename durability. Windows has no stdlib directory flush."""
+    """Rename durability: POSIX directory fsync; Windows FlushFileBuffers on the directory."""
     if os.name != "nt":
         fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+    else:
+        _flush_directory_windows(os.path.dirname(os.path.abspath(path)))
 
 
 def atomic_write(path, raw):

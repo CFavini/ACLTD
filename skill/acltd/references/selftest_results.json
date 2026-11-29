@@ -5,13 +5,13 @@
  "requires_approval": true,
  "approver": "test reviewer",
  "data": {
-  "passed": 61,
-  "total": 61,
+  "passed": 62,
+  "total": 62,
   "results": [
    {
     "test": "T1_cadeia_hash",
     "ok": true,
-    "detail": "{\"entries\": 5, \"head_hash\": \"b7bf9c799d350ef963335ad005a682401eda295cf95a2447cc0b2cb02c19a60f\", \"anchored\": true}"
+    "detail": "{\"entries\": 5, \"head_hash\": \"df62792bd9c4acd1a715f4dcc4984979cbf136e7563b44fb22794f221e21fe88\", \"anchored\": true}"
    },
    {
     "test": "T2_deteccao_tamper",
@@ -151,7 +151,7 @@
    {
     "test": "T26_ancora_tmp_abandonada",
     "ok": true,
-    "detail": "{\"entries\": 1, \"head_hash\": \"7e1cdf24a26d7e39671f0a6e1548a0f9ff6f390a872994e71004973114af88f9\", \"anchored\": true}"
+    "detail": "{\"entries\": 1, \"head_hash\": \"cc7521f9b5e0cfc8423f00b277c6dfb2e9b3a135ccc31cd26dde48af8678e95b\", \"anchored\": true}"
    },
    {
     "test": "T27_payload_nao_ascii",
@@ -286,7 +286,7 @@
    {
     "test": "T53_C4_incremental",
     "ok": true,
-    "detail": "{\"exact_ms\": {\"10\": 17.743, \"300\": 14.912, \"900\": 15.07, \"1500\": 17.542}, \"incremental\": true, \"ratio\": 0.8761544560697634, \"total_seconds\": 24.278, \"window_median_ms\": {\"10\": 17.08055000199238, \"1500\": 14.965199996368028}}"
+    "detail": "{\"exact_ms\": {\"10\": 19.189, \"300\": 19.812, \"900\": 16.892, \"1500\": 14.806}, \"incremental\": true, \"ratio\": 0.8142643385465486, \"total_seconds\": 26.509, \"window_median_ms\": {\"10\": 18.74465000582859, \"1500\": 15.263100038282573}}"
    },
    {
     "test": "T54_C5_directory_fsync",
@@ -312,6 +312,11 @@
     "test": "T58_encrypted_phase_recovery",
     "ok": true,
     "detail": "interrupted encrypted transaction repaired without plaintext downgrade; read-only restore leaves pending"
+   },
+   {
+    "test": "T59_C5_windows_directory_flush",
+    "ok": true,
+    "detail": "simulated Windows CreateFileW(BACKUP_SEMANTICS)/FlushFileBuffers/CloseHandle; failures raise and close; append fails closed; real FlushFileBuffers on NTFS directory ok"
    }
   ]
  }

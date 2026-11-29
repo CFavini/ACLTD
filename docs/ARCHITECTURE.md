@@ -72,8 +72,9 @@ commit is explicit in the result; repair=False reports it pending. A torn ledger
 requires the separate approved repair_torn_tail call; complete lines never change.
 
 Every atomic replacement fsyncs its parent directory on POSIX, plus an initial
-ledger creation sync. Windows uses file fsync and os.replace; Python stdlib does
-not expose an equivalent directory durability flush. Field tests on the target
+ledger creation sync. On Windows the core opens the directory through ctypes with
+CreateFileW(FILE_FLAG_BACKUP_SEMANTICS, GENERIC_READ | GENERIC_WRITE) and calls
+FlushFileBuffers; any failure raises and the write fails closed. Field tests on the target
 hardware are summarized in docs/VALIDATION.md.
 
 Legacy verify_legacy does not require a key and never writes. migrate_from_legacy

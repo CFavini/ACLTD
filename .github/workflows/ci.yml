@@ -55,3 +55,6 @@ jobs:
 
       - name: Reference tests
         run: python adapters/reference/run_tests.py
+
+      - name: Hostile cipher campaign (forgeries accepted must be 0)
+        run: python adapters/reference/campaign/cipher_campaign.py

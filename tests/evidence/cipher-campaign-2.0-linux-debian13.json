@@ -1,0 +1,97 @@
+{
+ "approver": "test reviewer",
+ "data": {
+  "campaigns": {
+   "K1_byte_mutations": {
+    "accepted": 0,
+    "blob_bytes": 92,
+    "control_roundtrip": true,
+    "ok": true,
+    "per_region": {
+     "ciphertext": {
+      "accepted": 0,
+      "volume": 16065
+     },
+     "nonce": {
+      "accepted": 0,
+      "volume": 3060
+     },
+     "tag": {
+      "accepted": 0,
+      "volume": 4080
+     },
+     "version": {
+      "accepted": 0,
+      "volume": 255
+     }
+    },
+    "raw_exceptions": 0,
+    "seconds": 0.074,
+    "volume": 23460
+   },
+   "K2_wrong_key_and_aad": {
+    "accepted": 0,
+    "control_roundtrip": true,
+    "ok": true,
+    "raw_exceptions": 0,
+    "seconds": 0.022,
+    "volume": 4011
+   },
+   "K3_truncation_and_splice": {
+    "accepted": 0,
+    "control_roundtrip": true,
+    "ok": true,
+    "raw_exceptions": 0,
+    "seconds": 0.001,
+    "volume": 321
+   },
+   "K4_nonce_freshness": {
+    "bit_limit_sigma": 6.0,
+    "chi2_byte_df255": 306.07,
+    "chi2_limit": 400,
+    "distinct_ciphertexts": 20000,
+    "forced_reuse_detected_blobs": true,
+    "forced_reuse_keystream_leak_demonstrated": true,
+    "ledger_appends_clean": 200,
+    "ledger_clean_no_duplicate": true,
+    "ledger_forced_reuse_detected": true,
+    "note": "the cipher does not refuse a reused nonce by itself; reuse is detected by audit_nonces",
+    "ok": true,
+    "samples": 20000,
+    "seconds": 2.927,
+    "unique_nonces": 20000,
+    "volume": 20204,
+    "worst_bit_bias_sigma": 2.475
+   },
+   "K5_core_mac_binding": {
+    "accepted": 0,
+    "control_verify_ok": true,
+    "ok": true,
+    "refusals_by_error": {
+     "entrada: MAC invalido": 1296,
+     "hash adulterado": 1298
+    },
+    "refused_by_core_mac": 1296,
+    "seconds": 0.645,
+    "verify_ok_after_restore": true,
+    "volume": 2594
+   }
+  },
+  "forgeries_accepted": 0,
+  "seconds": 3.687,
+  "total_attacks": 50590,
+  "versions": {
+   "acltd_core": "2.0.0",
+   "core_manifest_sha256": "2639a61d7276731a412dbc4d04e0f3d58bc4cd6dfbc97be32d7821cdeb579e8b",
+   "cryptography": "50.0.2",
+   "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+   "python": "3.12.16",
+   "reference_adapter": "0.1.0"
+  }
+ },
+ "external_action_allowed": false,
+ "ok": true,
+ "reference_only": true,
+ "requires_approval": true,
+ "source": "acltd_reference_cipher_campaign"
+}
