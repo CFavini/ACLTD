@@ -57,8 +57,9 @@ string is an audit field, not identity verification or acceptance.
 
 ## Durability and exclusions
 
-POSIX directory fsync follows every os.replace. Windows stdlib lacks equivalent
-directory flush; file fsync and atomic replace do not prove power-loss durability.
+A directory flush follows every os.replace: POSIX directory fsync, and on Windows
+FlushFileBuffers on the directory handle (ctypes). A flush failure fails closed.
+Neither proves power-loss durability on every filesystem by itself.
 Field tests on the target hardware covered network loss, power loss and forced
 shutdown. Data levels, tenant/person/path authorization,
 real key services, MCP and coordinated operational backups are integration adapter

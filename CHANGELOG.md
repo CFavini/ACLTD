@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Core (audited change, C5 follow-up): `fsync_directory` now flushes the
+  directory on Windows through ctypes: `CreateFileW` with
+  `FILE_FLAG_BACKUP_SEMANTICS` and `GENERIC_READ | GENERIC_WRITE`, then
+  `FlushFileBuffers`, handle always closed. NTFS refuses `FlushFileBuffers` on
+  a read-only directory handle (error 5), hence `GENERIC_WRITE`. Any failure
+  raises and the write fails closed. POSIX path unchanged. New regression
+  T59 (mocked ctypes plus a real call on Windows); selftest 62/62. Touched:
+  `acltd_ledger.py`, `acltd_regression.py`, `SKILL.md`, `PROTOCOLO_ACLTD.md`,
+  `references/selftest_results.json`, manifest and sidecar.
+- Reference layer: hostile cipher campaign
+  (`adapters/reference/campaign/cipher_campaign.py`), 50,590 attempts per run
+  (byte mutations, wrong key/AAD/purpose key, truncation, nonce freshness and
+  forced reuse, core MAC over ciphertext); 0 forgeries accepted. Runs in the
+  `reference-layer` CI job on Ubuntu and Windows.
 - Reference adapter (`adapters/reference/`, reference only, not production):
   AES-256-GCM encrypt/decrypt hooks, key service (permission-checked file or OS
   keyring, HKDF purpose keys), SQLite signed append-only witness for

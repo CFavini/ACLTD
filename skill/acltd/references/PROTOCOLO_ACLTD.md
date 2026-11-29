@@ -54,7 +54,8 @@ base64 string when encrypted). The entire envelope also has a MAC. The digest
 is recorded in authenticated checkpoint_intent and checkpoint_commit payloads.
 
 The same ledger lock protects intent -> atomic checkpoint -> commit, including
-restore reconciliation. File temp + fsync -> replace -> POSIX directory fsync.
+restore reconciliation. File temp + fsync -> replace -> directory flush (POSIX fsync; Windows ctypes
+CreateFileW(FILE_FLAG_BACKUP_SEMANTICS) + FlushFileBuffers). Flush failure is fail-closed.
 
 | State of file | Result |
 | --- | --- |

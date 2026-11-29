@@ -17,7 +17,7 @@ No result below grants an agent production or external-action authority.
 | C2 stale checkpoint | Restore accepts only the latest confirmed checkpoint or the newest pending intent | T51 |
 | C3 writer races | `<ledger>.lock` with `msvcrt.locking` / `fcntl.flock`, across threads and processes, covering the whole checkpoint transaction; `LedgerBusy` timeout | T52 |
 | C4 linear append cost | Full verification on open, restore and unexpected external change; normal append authenticates anchor and reads only head and tail | T53 |
-| C5 directory durability | POSIX directory `fsync` after every `os.replace` and on initial creation; Windows limit documented | T54 |
+| C5 directory durability | POSIX directory `fsync` after every `os.replace` and on initial creation; Windows ctypes `FlushFileBuffers` on the directory handle | T54, T59 |
 | V5 plaintext storage | Optional `encrypt` / `decrypt` hooks; base64 ciphertext; MAC over ciphertext; no external packages | T55, T58 |
 | C6 mixed backups | Coherent older set restores; mixed journal/checkpoint pieces from different instants are refused | acceptance |
 | V3 / V4 | Out of core scope: data levels, tenant, person and path authority belong to integration adapters | - |
@@ -26,7 +26,7 @@ No result below grants an agent production or external-action authority.
 
 | Suite | Result | Evidence |
 | --- | --- | --- |
-| Self-test | 61/61 PASS (49 original results plus T47-T58) | `tests/evidence/selftest-2.0.txt`, `skill/acltd/references/selftest_results.json` |
+| Self-test | 61/61 PASS at release (49 original results plus T47-T58); 62/62 with T59 | `tests/evidence/selftest-2.0.txt`, `skill/acltd/references/selftest_results.json` (62/62) |
 | Quick validate | manifest, sidecar, compile, ASCII and self-test PASS | `tests/evidence/quick-2.0.txt` |
 | Cross-version regressions | 2.0.0: 12/12 protections; 1.4.4: 0/12 (expected) | `tests/evidence/regressions-2.0.*`, `tests/evidence/regressions-1.4.4.*` |
 | Acceptance attacks | V1, V2, V5, V6, C1-C6 PROTECTED; V3/V4 out of core scope | `tests/acceptance/resultado-2.0.json` |
@@ -81,6 +81,8 @@ result above. See [Reference Adapter](REFERENCE_ADAPTER.md).
 | --- | --- | --- |
 | Reference adapter + MCP | cipher, key service, witness, whole-set rollback demonstration, MCP resources/prompts/human-gated tools, stdio smoke test | `tests/evidence/reference-adapter-2.0.txt` |
 | Core quick validate on the same branch | manifest, sidecar, compile, ASCII and self-test 61/61 PASS | `tests/evidence/quick-2.0-reference-branch.txt` |
+| Windows directory flush (T59) | quick validate 62/62 and regressions 13/13 on Windows 11 and Linux (Debian 13 container) | `tests/evidence/quick-2.0-hardening-*.txt`, `tests/evidence/regressions-2.0-hardening-*` |
+| Hostile cipher campaign | 50,590 attempts per run, 0 forgeries accepted, Windows and Linux | `tests/evidence/cipher-campaign-2.0-*` |
 
 ## Reproduce
 
@@ -97,7 +99,8 @@ python skill/acltd/scripts/quick_validate.py
 
 ## Limits
 
-- Windows stdlib has no directory flush equivalent to POSIX directory `fsync`.
+- Windows directory flush uses `FlushFileBuffers` on a directory handle; it is
+  tested by mock and by a real call on NTFS, not by power loss on every filesystem.
 - Advisory locks require cooperating processes and a filesystem that supports them.
 - Without a trusted external `expected_head`, a complete authentic older set can
   still be restored locally.
