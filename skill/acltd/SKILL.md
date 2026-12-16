@@ -34,6 +34,7 @@ Status: stable. Technical validation is distinct from human acceptance.
    after the last LF may be removed; complete lines are immutable. The repair
    entry records removed_bytes, removed_sha256, approver and reason. A complete
    canonical JSON entry missing just LF is refused for manual investigation.
+   If the verified prefix has encrypted entries, encrypt is required on repair.
 8. Legacy 1.x is READ ONLY through verify_legacy. No adopt_anchor. Explicit
    migrate_from_legacy(old, new, key, approver) starts a distinct 2.0 journal
    with a migration record of the legacy head; it does not authenticate history.
@@ -41,9 +42,11 @@ Status: stable. Technical validation is distinct from human acceptance.
    Encrypted payload/state is base64 ASCII; MAC authenticates ciphertext.
    No production cipher/key store is supplied. Always pass encrypt on every
    encrypted write, including phase repair; supply decrypt when reading state.
-10. Facts require text and source. Mission, pinned text/source and gaps are
-    single-line. Reserved ACLTD markers in ANY state text are rejected ignoring
-    case. Turns allow user/assistant only. A model cannot authorize itself.
+10. Facts require text and source; state uses strict key whitelists. Mission,
+    pinned text/source and gaps are single-line without control/BiDi chars.
+    Reserved ACLTD markers (NFKC/spacing/homoglyph-normalized) and control/BiDi
+    chars in ANY state text or approver are rejected. Turns allow user/assistant
+    only. A model cannot authorize itself.
 
 ## Resume API
 
@@ -85,8 +88,10 @@ bateria completa in acltd_selftest.py (including cross-version regressions).
 acltd_campaign.py --update-reference refreshes the extended hostile campaign.
 All Python scripts are ASCII and standard-library-only, portable on Python 3.11+.
 
-After every os.replace, POSIX fsyncs the containing directory. Windows stdlib
-provides file fsync and atomic replace, but no equivalent directory flush. Neither
-a mock nor process termination proves power-loss durability on its own; field
-tests on the target hardware covered network loss, power loss and forced shutdown.
+After every os.replace, POSIX fsyncs the containing directory and Windows
+flushes the directory via Win32 ctypes CreateFileW (FILE_FLAG_BACKUP_SEMANTICS)
++ FlushFileBuffers (fail-closed; local NTFS guarantees remain subject to
+hardware/controller write-cache policy). Neither a mock nor process termination
+proves power-loss durability on its own; field tests on the target hardware
+covered network loss, power loss and forced shutdown.
 See references/PROTOCOLO_ACLTD.md, SECURITY.md and docs/ARCHITECTURE.md.

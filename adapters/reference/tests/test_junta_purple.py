@@ -50,11 +50,11 @@ class JuntaCipherPurpleTests(unittest.TestCase):
             for wrong in (m.vault.ledger_key(), m.vault.witness_key(), os.urandom(16), os.urandom(31), b""):
                 with self.assertRaises(CipherError):
                     AESGCMCipher(wrong, context=b"purple-cip02").decrypt(blob)
-            for length in (0, 1, 12, 13, 27, 28):
+            for length in (0, 1, 12, 13, 27, 28, 64):
                 with self.assertRaises(CipherError):
                     m.adapter.cipher.decrypt(blob[:length])
             with self.assertRaises(CipherError):
-                m.adapter.cipher.decrypt(b"\x01" + b"\x00" * 28)
+                m.adapter.cipher.decrypt(b"\x02" + b"\x00" * 64)
             empty_blob = m.adapter.cipher.encrypt(b"")
             with self.assertRaises(CipherError):
                 m.adapter.cipher.decrypt(empty_blob[:-1])
@@ -79,7 +79,8 @@ class JuntaRollbackPurpleTests(unittest.TestCase):
             for p in (m.ledger, m.ledger + ".anchor", os.path.join(m.state_dir, "checkpoint.json")):
                 os.remove(p)
             self.assertFalse(m.adapter.verify()["ok"])
-            self.assertFalse(m.adapter.restore()["ok"])
+            r = m.adapter.restore(repair=False)
+            self.assertFalse(r["ok"])
             with self.assertRaises(AdapterError):
                 m.adapter.append("note", {"x": 1})
         finally:

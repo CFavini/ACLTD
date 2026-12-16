@@ -33,7 +33,7 @@ class WholeSetRollbackTests(unittest.TestCase):
         self.assertTrue(ok, det)
         self.assertEqual(det["entries"] - 1, self.old_head["seq"])
         res = checkpoint.restore_checkpoint(self.m.state_dir, self.m.ledger, key=self.a._key,
-                                            decrypt=self.a.cipher.decrypt, repair=False)
+                                            decrypt=self.a.restore_decryptor(), repair=False)
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["state"]["rolling_summary"], "v1")  # decision B silently lost
 
@@ -52,7 +52,7 @@ class WholeSetRollbackTests(unittest.TestCase):
 
     def test_core_with_expected_head_refuses_directly(self):
         res = checkpoint.restore_checkpoint(self.m.state_dir, self.m.ledger, key=self.a._key,
-                                            decrypt=self.a.cipher.decrypt, repair=False,
+                                            decrypt=self.a.restore_decryptor(), repair=False,
                                             expected_head=self.a.witness.expected_head())
         self.assertFalse(res["ok"])
 

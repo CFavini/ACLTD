@@ -296,6 +296,7 @@ class KeyVault:
         self._source = source
         self.mission_id = mission_id
         self._keys: dict[str, bytes] = {}
+        self._aead_keys: dict[int, bytes] = {}
 
     def __repr__(self) -> str:
         return "KeyVault(%r, mission_id=%r, <keys redacted>)" % (self._source, self.mission_id)
@@ -316,8 +317,25 @@ class KeyVault:
         """Use as ``key=vault.ledger_key`` (the callable, not its result)."""
         return self._derive("ledger-mac")
 
-    def aead_key(self) -> bytes:
-        return self._derive("aead")
+    def aead_key(self, key_id: int = 0) -> bytes:
+        if type(key_id) is not int or not 0 <= key_id < (1 << 32):
+            raise VaultError("key_id must be a uint32 integer")
+        if key_id == 0:
+            return self._derive("aead")
+        if key_id not in self._aead_keys:
+            master = self._source.load()
+            if not isinstance(master, bytes) or len(master) != MASTER_BYTES:
+                raise VaultError("key source returned invalid material")
+            info = (KDF_LABEL + b"aead/" + self.mission_id.encode("utf-8")
+                    + b"/k" + str(key_id).encode("ascii"))
+            self._aead_keys[key_id] = HKDF(
+                algorithm=hashes.SHA256(), length=32, salt=None, info=info
+            ).derive(master)
+        return self._aead_keys[key_id]
+
+    def aead_key_for(self, key_id: int) -> bytes:
+        """Resolve the AEAD key for a specific uint32 ``key_id``."""
+        return self.aead_key(key_id)
 
     def witness_key(self) -> bytes:
         return self._derive("witness-mac")
@@ -325,6 +343,7 @@ class KeyVault:
     def forget(self) -> None:
         """Drop cached derived keys; the next use reloads from the source."""
         self._keys.clear()
+        self._aead_keys.clear()
 
 
 KeyCallable = Callable[[], bytes]

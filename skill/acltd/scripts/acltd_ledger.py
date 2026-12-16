@@ -2,6 +2,7 @@
 """ACLTD 2.0 authenticated append-only ledger. Standard library only."""
 import base64
 from contextlib import contextmanager
+import ctypes
 import hashlib
 import hmac
 import json
@@ -152,14 +153,44 @@ def ledger_lock(ledger_path, timeout=10.0):
         raise LedgerError("I/O lock: " + str(e)) from None
 
 
+def _win32_fsync_directory(dir_path):
+    """Real Windows NTFS directory metadata flush via CreateFileW + FlushFileBuffers."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.FlushFileBuffers.argtypes = [ctypes.c_void_p]
+    kernel32.FlushFileBuffers.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+    invalid = ctypes.c_void_p(-1).value
+    # GENERIC_WRITE (0x40000000), FILE_SHARE_READ|WRITE|DELETE (0x7),
+    # OPEN_EXISTING (3), FILE_FLAG_BACKUP_SEMANTICS (0x02000000).
+    handle = kernel32.CreateFileW(
+        os.fspath(dir_path), 0x40000000, 0x7, None, 3, 0x02000000, None)
+    if handle in (None, 0, invalid):
+        err = ctypes.get_last_error()
+        raise OSError(err, "CreateFileW directory flush falhou (winerror=%d)" % err, dir_path)
+    try:
+        if not kernel32.FlushFileBuffers(handle):
+            err = ctypes.get_last_error()
+            raise OSError(err, "FlushFileBuffers directory falhou (winerror=%d)" % err, dir_path)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def fsync_directory(path):
-    """POSIX rename durability. Windows has no stdlib directory flush."""
+    """Directory rename durability: POSIX fsync and Windows CreateFileW+FlushFileBuffers."""
+    dir_path = os.path.dirname(os.path.abspath(path))
     if os.name != "nt":
-        fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY | os.O_DIRECTORY)
+        fd = os.open(dir_path, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+    else:
+        _win32_fsync_directory(dir_path)
 
 
 def atomic_write(path, raw):
@@ -252,10 +283,14 @@ def _head_matches(expected, seq, digest):
     if expected is None:
         return
     if isinstance(expected, dict):
-        match = expected == {"seq": seq, "head_hash": digest}
+        if set(expected.keys()) != {"seq", "head_hash"}:
+            raise LedgerError("cabeca externa divergente (expected_head)")
+        e_seq, e_hash = expected["seq"], expected["head_hash"]
+    elif isinstance(expected, (tuple, list)) and len(expected) == 2:
+        e_seq, e_hash = expected[0], expected[1]
     else:
-        match = isinstance(expected, (tuple, list)) and list(expected) == [seq, digest]
-    if not match:
+        raise LedgerError("cabeca externa divergente (expected_head)")
+    if type(e_seq) is not int or type(e_hash) is not str or e_seq != seq or e_hash != digest:
         raise LedgerError("cabeca externa divergente (expected_head)")
 
 
@@ -300,11 +335,61 @@ def verify_chain(ledger_path, anchor_path=None, *, key=None, expected_head=None,
         return False, {"error": str(e), "fail_closed": True}
 
 
+class _WinBasicInfo(ctypes.Structure):
+    _fields_ = [
+        ("CreationTime", ctypes.c_int64),
+        ("LastAccessTime", ctypes.c_int64),
+        ("LastWriteTime", ctypes.c_int64),
+        ("ChangeTime", ctypes.c_int64),
+        ("FileAttributes", ctypes.c_uint32),
+    ]
+
+
+def _win32_change_time(path):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.GetFileInformationByHandleEx.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.GetFileInformationByHandleEx.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+    invalid = ctypes.c_void_p(-1).value
+    handle = kernel32.CreateFileW(os.fspath(path), 0x0080, 0x7, None, 3, 0, None)
+    if handle in (None, 0, invalid):
+        return None
+    try:
+        info = _WinBasicInfo()
+        if kernel32.GetFileInformationByHandleEx(handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+            return info.ChangeTime
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _file_sha256(path):
+    with open(path, "rb") as f:
+        if hasattr(hashlib, "file_digest"):
+            return hashlib.file_digest(f, "sha256").digest()
+        h = hashlib.sha256()
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+        return h.digest()
+
+
 def _fingerprint(path):
     if not os.path.exists(path):
         return None
     s = os.stat(path)
-    return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    base = (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    if os.name == "nt":
+        return base + (_win32_change_time(path), _file_sha256(path))
+    return base
 
 
 def _tail_head(lp, ap, key):
@@ -395,8 +480,29 @@ def last_entries_of_kind(ledger_path, kind, *, key=None, decrypt=None, anchor_pa
         return result
 
 
+_BIDI_OR_ZW = frozenset(
+    "\u200b\u200c\u200d\u200e\u200f"
+    "\u2028\u2029\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069\ufeff"
+)
+
+
+def has_forbidden_controls(value, allow_newlines=False):
+    for ch in value:
+        o = ord(ch)
+        if o < 0x20:
+            if allow_newlines and ch in "\t\n\r":
+                continue
+            return True
+        if o == 0x7F or 0x80 <= o <= 0x9F or ch in _BIDI_OR_ZW:
+            return True
+    return False
+
+
 def approval_text(value, field="approver"):
-    if not isinstance(value, str) or not value.strip() or any(c in value for c in "\r\n\v\f\x85\u2028\u2029"):
+    if (not isinstance(value, str) or not value.strip()
+            or any(c in value for c in "\r\n\v\f\x85\u2028\u2029")
+            or has_forbidden_controls(value, allow_newlines=False)):
         raise LedgerError(field + " obrigatorio, texto de uma linha")
     return value
 
@@ -443,6 +549,8 @@ def repair_torn_tail(ledger_path, key, approver, reason, *, anchor_path=None,
                     raise LedgerError("prefixo/ancora invalido; reparo recusado")
             elif a is not None:
                 raise LedgerError("ancora alem do prefixo; reparo recusado")
+            if entries and any(e.get("encrypted") for e in entries) and encrypt is None:
+                raise LedgerError("encrypt obrigatorio para reparar ledger cifrado")
             if on_head is not None and not callable(on_head):
                 raise LedgerError("on_head deve ser funcao")
             payload = {"removed_bytes": len(tail),

@@ -2,7 +2,7 @@
 
 Every call goes through the public ACLTD 2.0 functions with the documented
 contracts (key, encrypt/decrypt, on_head, expected_head, approver, LedgerBusy).
-The adapter adds two fail-closed rules the core leaves to integrators:
+The adapter adds fail-closed rules:
 
 1. Freshness before use: verify, restore and resume always pass the witness
    head as ``expected_head``. If the witness has no head while the local
@@ -10,18 +10,21 @@ The adapter adds two fail-closed rules the core leaves to integrators:
 2. Freshness before write: appends and checkpoints first verify the ledger
    against the witness while holding the ledger lock, so nothing is appended
    on top of a rolled-back set.
-
-``LedgerBusy`` is never swallowed; it is retryable contention, not corruption.
-Nothing here grants authority: results keep ``external_action_allowed = 0``.
+3. Context-bound AEAD: every encrypted payload/checkpoint binds
+   ``mission_id + object_type + seq + kind`` into the AEAD AAD and key
+   commitment, preventing cross-entry or ledger-to-checkpoint ciphertext swaps.
+4. Ancestral reconcile: ``reconcile_witness`` passes the full chain consistency
+   proof from the prior witnessed head so a forked ledger cannot be adopted.
 """
 from __future__ import annotations
 
+import base64
+from contextlib import contextmanager
 import json
 import os
-from contextlib import contextmanager
 
 from ._core import LedgerBusy, LedgerError, CheckpointError, checkpoint, context_pack, ledger
-from .cipher import AESGCMCipher
+from .cipher import AESGCMSIVCipher, CipherError
 from .vault import KeyVault
 from .witness import SQLiteWitness, WitnessError
 
@@ -36,7 +39,7 @@ class ReferenceAdapter:
     reference_only = True
 
     def __init__(self, ledger_path: str, state_dir: str, vault: KeyVault,
-                 witness: SQLiteWitness, *, agent: str = "acltd_reference",
+                 witness, *, agent: str = "acltd_reference",
                  lock_timeout: float = 10.0):
         self.ledger_path = os.path.abspath(ledger_path)
         self.anchor_path = ledger.default_anchor_path(self.ledger_path)
@@ -45,7 +48,11 @@ class ReferenceAdapter:
         self.witness = witness
         self.agent = agent
         self.lock_timeout = lock_timeout
-        self.cipher = AESGCMCipher(vault.aead_key, context=vault.mission_id.encode("utf-8"))
+        self.cipher = AESGCMSIVCipher(
+            vault.aead_key,
+            context=vault.mission_id.encode("utf-8"),
+            key_resolver=vault.aead_key_for,
+        )
         self._key = vault.ledger_key  # callable: core resolves it on every use
 
     @property
@@ -53,11 +60,15 @@ class ReferenceAdapter:
         return self.vault.mission_id
 
     def scope(self) -> dict:
-        """Every path this adapter may read or write. Nothing else is touched."""
+        """Every path/endpoint this adapter may read or write. Nothing else is touched."""
+        if hasattr(self.witness, "db_path"):
+            witness_loc = os.path.abspath(self.witness.db_path)
+        else:
+            witness_loc = getattr(self.witness, "base_url", repr(self.witness))
         return {"ledger": self.ledger_path, "anchor": self.anchor_path,
                 "lock": self.ledger_path + ".lock",
                 "checkpoint": os.path.join(self.state_dir, "checkpoint.json"),
-                "witness": os.path.abspath(self.witness.db_path)}
+                "witness": witness_loc}
 
     @contextmanager
     def locked(self):
@@ -92,40 +103,138 @@ class ReferenceAdapter:
             out["head_seq"] = det["entries"] - 1
         return out
 
-    def _require_fresh(self) -> None:
+    def _require_fresh(self) -> dict:
         status = self.verify()
         if not status["ok"]:
             raise AdapterError("refusing write: " + str(status.get("error")))
+        return status
 
     # -- writes ----------------------------------------------------------
     def append(self, kind: str, payload: dict) -> dict:
         with self.locked():
-            self._require_fresh()
-            return ledger.append_entry(self.ledger_path, kind, payload, agent=self.agent,
-                                       anchor_path=self.anchor_path, key=self._key,
-                                       on_head=self.witness.on_head, encrypt=self.cipher.encrypt,
-                                       lock_timeout=self.lock_timeout)
+            status = self._require_fresh()
+            next_seq = status["entries"]
+            return ledger.append_entry(
+                self.ledger_path, kind, payload, agent=self.agent,
+                anchor_path=self.anchor_path, key=self._key,
+                on_head=self.witness.on_head,
+                encrypt=self.cipher.bound_encrypt("ledger", next_seq, kind),
+                lock_timeout=self.lock_timeout,
+            )
 
     def write_checkpoint(self, state: dict) -> dict:
         if isinstance(state, dict) and "mission_id" in state and state["mission_id"] != self.mission_id:
             raise AdapterError("state mission_id %r does not match adapter mission_id %r"
                                % (state.get("mission_id"), self.mission_id))
         with self.locked():
-            self._require_fresh()
+            status = self._require_fresh()
+            base_seq = status["entries"]
+            bindings = [
+                ("checkpoint", base_seq, "checkpoint_state"),
+                ("ledger", base_seq, "checkpoint_intent"),
+                ("ledger", base_seq + 1, "checkpoint_commit"),
+            ]
+            step = [0]
+
+            def staged_encrypt(raw: bytes) -> bytes:
+                idx = step[0]
+                if idx >= len(bindings):
+                    raise CipherError("unexpected encryption call during checkpoint")
+                step[0] += 1
+                obj_type, seq, kind = bindings[idx]
+                return self.cipher.encrypt_for(raw, object_type=obj_type, seq=seq, kind=kind)
+
             return checkpoint.write_checkpoint(
                 self.state_dir, state, self.ledger_path, agent=self.agent,
-                anchor_path=self.anchor_path, key=self._key, encrypt=self.cipher.encrypt,
+                anchor_path=self.anchor_path, key=self._key, encrypt=staged_encrypt,
                 on_head=self.witness.on_head, lock_timeout=self.lock_timeout)
 
     # -- reads -----------------------------------------------------------
+    def restore_decryptor(self):
+        """Build a context-bound ``decrypt`` hook aligned with checkpoint + ledger sequence."""
+        ckpt_path = os.path.join(self.state_dir, "checkpoint.json")
+        ckpt_sha = None
+        if os.path.exists(ckpt_path):
+            try:
+                ckpt_obj = json.loads(open(ckpt_path, "rb").read().decode("ascii"))
+                ckpt_sha = ckpt_obj.get("state_sha256")
+            except (OSError, ValueError, UnicodeDecodeError):
+                ckpt_sha = None
+
+        ckpt_entries = []
+        matched_intent_seq = None
+        if os.path.exists(self.ledger_path):
+            try:
+                raw_lines = open(self.ledger_path, "rb").read().splitlines()
+                for raw_ln in raw_lines:
+                    obj = json.loads(raw_ln.decode("ascii"))
+                    kind = obj.get("kind")
+                    if kind in ("checkpoint_intent", "checkpoint_commit"):
+                        seq = obj.get("seq")
+                        ckpt_entries.append((seq, kind))
+                        if kind == "checkpoint_intent" and ckpt_sha is not None and obj.get("encrypted"):
+                            try:
+                                dec = self.cipher.decrypt_for(
+                                    base64.b64decode(obj["payload"], validate=True),
+                                    object_type="ledger", seq=seq, kind="checkpoint_intent",
+                                )
+                                if json.loads(dec.decode("ascii")).get("state_sha256") == ckpt_sha:
+                                    matched_intent_seq = seq
+                            except Exception:
+                                pass
+            except (OSError, ValueError, UnicodeDecodeError):
+                pass
+
+        call_idx = [0]
+
+        def staged_decrypt(blob: bytes) -> bytes:
+            idx = call_idx[0]
+            call_idx[0] += 1
+            if idx == 0:
+                if matched_intent_seq is None:
+                    raise CipherError("no matching checkpoint_intent for checkpoint state")
+                return self.cipher.decrypt_for(
+                    blob, object_type="checkpoint", seq=matched_intent_seq, kind="checkpoint_state"
+                )
+            pos = idx - 1
+            if pos >= len(ckpt_entries):
+                raise CipherError("unexpected decryption call")
+            e_seq, e_kind = ckpt_entries[pos]
+            return self.cipher.decrypt_for(blob, object_type="ledger", seq=e_seq, kind=e_kind)
+
+        return staged_decrypt
+
+    def read_entries(self, kind: str) -> list[dict]:
+        """Verify ledger against witness and return decrypted entries of ``kind``."""
+        with self.locked():
+            self._require_fresh()
+            out = []
+            for obj in ledger._read_entries(self.ledger_path):
+                if obj["kind"] == kind:
+                    decrypt_fn = self.cipher.bound_decrypt("ledger", obj["seq"], obj["kind"])
+                    obj["payload"] = ledger.decode_data(obj["payload"], obj["encrypted"], decrypt_fn)
+                    out.append(obj)
+            return out
+
     def restore(self, repair: bool = False) -> dict:
         """Restore under the witness head. ``repair=False`` performs no write."""
         try:
             with self.locked():
                 expected = self._expected_head()
+                ok, det = ledger.verify_chain(
+                    self.ledger_path, self.anchor_path, key=self._key,
+                    expected_head=expected, lock_timeout=self.lock_timeout,
+                )
+                if not ok:
+                    return {"ok": False, "error": "ledger invalido: " + str(det),
+                            "fail_closed": True, "external_action_allowed": 0}
+                repair_encrypt = (
+                    self.cipher.bound_encrypt("ledger", det["entries"], "checkpoint_commit")
+                    if repair else None
+                )
                 return checkpoint.restore_checkpoint(
                     self.state_dir, self.ledger_path, self.anchor_path, repair=repair,
-                    key=self._key, decrypt=self.cipher.decrypt, encrypt=self.cipher.encrypt,
+                    key=self._key, decrypt=self.restore_decryptor(), encrypt=repair_encrypt,
                     on_head=self.witness.on_head, expected_head=expected,
                     lock_timeout=self.lock_timeout)
         except LedgerBusy:
@@ -148,11 +257,10 @@ class ReferenceAdapter:
 
     # -- human-gated maintenance -----------------------------------------
     def reconcile_witness(self, approver: str, reason: str) -> dict:
-        """Move the witness forward to the fully verified local head.
+        """Move the witness forward to the fully verified local head with a chain proof.
 
         For use after an ``on_head`` failure or to enrol an existing ledger. The
-        witness refuses to move backwards, so an older (rolled-back) set cannot
-        be re-anchored this way. Intended for an operator CLI, never an MCP tool.
+        witness refuses to move backwards or accept a forked history.
         """
         with self.locked():
             ok, det = ledger.verify_chain(self.ledger_path, self.anchor_path, key=self._key,
@@ -165,13 +273,18 @@ class ReferenceAdapter:
                 prev = self.witness.head()
             except WitnessError as e:
                 raise AdapterError("witness invalid: " + str(e)) from None
+            proof = None
             if prev is not None and det["entries"] > prev[0]:
                 with open(self.ledger_path, "rb") as f:
-                    lines = f.read().splitlines()
-                if len(lines) <= prev[0] or json.loads(lines[prev[0]].decode("ascii")).get("hash") != prev[1]:
+                    entries = [json.loads(ln.decode("ascii")) for ln in f.read().splitlines()]
+                if len(entries) <= prev[0] or entries[prev[0]].get("hash") != prev[1]:
                     raise AdapterError("witness refused reconcile: local ledger forked at witness seq %d" % prev[0])
+                proof = [
+                    {"seq": e["seq"], "prev_hash": e["prev_hash"], "hash": e["hash"]}
+                    for e in entries[prev[0]:]
+                ]
             try:
-                self.witness.reconcile(det["entries"] - 1, det["head_hash"], approver, reason)
+                self.witness.reconcile(det["entries"] - 1, det["head_hash"], approver, reason, proof=proof)
             except WitnessError as e:
                 raise AdapterError("witness refused reconcile: " + str(e)) from None
             return {"ok": True, "seq": det["entries"] - 1, "head_hash": det["head_hash"],
@@ -185,5 +298,4 @@ def open_reference_adapter(ledger_path: str, state_dir: str, witness_db: str,
     return ReferenceAdapter(ledger_path, state_dir, vault, witness, **kw)
 
 
-# Re-exported for callers that want to catch core errors explicitly.
 CoreErrors = (LedgerError, CheckpointError)

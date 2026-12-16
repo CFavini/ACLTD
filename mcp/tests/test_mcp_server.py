@@ -109,8 +109,7 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("DADOS INICIO", rr["resume"]["data"])
                     v = _payload(await c.call_tool("acltd_validate_state", {}))
                     self.assertTrue(v["ok"], v)
-                notes = ledger.last_entries_of_kind(self.m.ledger, "note", key=self.a._key,
-                                                    decrypt=self.a.cipher.decrypt)
+                notes = self.a.read_entries("note")
                 self.assertEqual(notes[-1]["payload"]["mcp_approval"]["approver"], "Reviewer One")
 
     async def test_resources_are_read_only(self):

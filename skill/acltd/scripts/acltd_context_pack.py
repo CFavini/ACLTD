@@ -1,7 +1,8 @@
 # -*- coding: ascii -*-
 """ACLTD 2.0: separate trusted protocol from untrusted recovered data."""
 import json
-from acltd_checkpoint import validate_state, CheckpointError, RESERVED_MARKERS, LINE_BREAKS
+from acltd_checkpoint import (validate_state, CheckpointError, RESERVED_MARKERS,
+                              LINE_BREAKS, contains_reserved_marker)
 from acltd_ledger import ACLTD_VERSION, approval_text, LedgerError
 
 ALLOWED_PROVIDERS = ["anthropic", "openai", "lmstudio", "ollama", "tencent", "nous"]
@@ -30,7 +31,7 @@ def build_resume_text(state, token_budget, approver):
     try:
         validate_state(state)
         approval_text(approver)
-        if any(c in approver for c in LINE_BREAKS) or any(m in approver.upper() for m in RESERVED_MARKERS):
+        if any(c in approver for c in LINE_BREAKS) or contains_reserved_marker(approver):
             raise CheckpointError("approver contem marcador/quebra reservada")
         if type(token_budget) is not int or token_budget <= 0:
             raise CheckpointError("token_budget deve ser inteiro positivo")

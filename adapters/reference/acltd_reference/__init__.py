@@ -13,14 +13,15 @@ See docs/REFERENCE_ADAPTER.md.
 """
 from ._core import CORE_VERSION, LedgerBusy
 from .adapter import AdapterError, ReferenceAdapter, open_reference_adapter
-from .cipher import AESGCMCipher, CipherError
+from .cipher import AESGCMCipher, AESGCMSIVCipher, CipherError
 from .vault import FileKeySource, KeyringKeySource, KeyVault, VaultError
-from .witness import SQLiteWitness, WitnessError
+from .witness import HttpWitnessClient, RemoteWitnessServer, SQLiteWitness, WitnessError
 
 __version__ = "0.1.0"
 REFERENCE_ONLY = True
 
 __all__ = ["CORE_VERSION", "LedgerBusy", "AdapterError", "ReferenceAdapter",
-           "open_reference_adapter", "AESGCMCipher", "CipherError", "FileKeySource",
-           "KeyringKeySource", "KeyVault", "VaultError", "SQLiteWitness", "WitnessError",
-           "REFERENCE_ONLY"]
+           "open_reference_adapter", "AESGCMCipher", "AESGCMSIVCipher", "CipherError",
+           "FileKeySource", "KeyringKeySource", "KeyVault", "VaultError",
+           "SQLiteWitness", "RemoteWitnessServer", "HttpWitnessClient",
+           "WitnessError", "REFERENCE_ONLY"]

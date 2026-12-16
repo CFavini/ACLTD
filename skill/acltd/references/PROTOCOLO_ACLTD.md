@@ -54,7 +54,9 @@ base64 string when encrypted). The entire envelope also has a MAC. The digest
 is recorded in authenticated checkpoint_intent and checkpoint_commit payloads.
 
 The same ledger lock protects intent -> atomic checkpoint -> commit, including
-restore reconciliation. File temp + fsync -> replace -> POSIX directory fsync.
+restore reconciliation. File temp + fsync -> replace -> directory flush
+(POSIX os.fsync on parent dir; Windows Win32 CreateFileW FILE_FLAG_BACKUP_SEMANTICS +
+FlushFileBuffers via ctypes, fail-closed).
 
 | State of file | Result |
 | --- | --- |
@@ -72,16 +74,20 @@ repair_torn_tail(path, key, approver, reason) is explicit. It validates all comp
 prefix lines and the anchor before removing ONLY noncanonical bytes after the
 last LF, fsyncs, and appends kind repair with removed_bytes, removed_sha256,
 approver and reason. A complete canonical JSON object missing LF is not removed.
-No routine rewrites a complete ledger line. A power failure during the explicit
-repair itself may require investigation; do not infer missing audit evidence.
+No routine rewrites a complete ledger line. If the verified prefix contains
+encrypted entries, repair_torn_tail requires encrypt (no plaintext downgrade).
+A power failure during the explicit repair itself may require investigation; do
+not infer missing audit evidence.
 
 ## 4. State and resume
 
-State: mission_id, pinned_facts[{text,source}], rolling_summary,
-last_turns[{role,text}], open_questions[], gaps[], provider{name,...}.
-All text is screened for case-insensitive reserved markers: === ACLTD,
-[FATOS FIXOS, [GAPS, [RESUMO, [QUESTOES, [ULTIMOS TURNOS.
-Mission, pinned text/source and gaps are one line; turns have user/assistant roles.
+State: strict whitelist (mission_id, pinned_facts[{text,source}], rolling_summary,
+last_turns[{role,text}], open_questions[], gaps[], provider{name,...}).
+All text is screened for NFKC/spacing/homoglyph-normalized reserved markers
+(=== ACLTD, [FATOS FIXOS, [GAPS, [RESUMO, [QUESTOES, [ULTIMOS TURNOS) and
+control/ANSI/NUL/BiDi characters.
+Mission, pinned text/source and gaps are one line without controls; turns have
+user/assistant roles.
 
 build_resume_text(state, token_budget, approver) has no default approver.
 ResumeText preserves explicit channels; plain flattened strings are refused by
@@ -116,9 +122,10 @@ must be reviewed and explicitly checkpointed under the 2.0 contract by the calle
 Local files cannot prove freshness against coordinated rollback without an
 external head. Untrusted documents remain data; textual screening cannot prove
 that an LLM will never follow malicious natural-language content. Source checks
-and human acceptance remain necessary. Windows has no stdlib directory flush;
-field tests on the target hardware covered network loss, power loss and forced
-shutdown. Status: stable.
+and human acceptance remain necessary. Windows flushes directories via ctypes
+CreateFileW + FlushFileBuffers (fail-closed; hardware/SMB/FAT durability depends
+on OS/volume support); field tests on the target hardware covered network loss,
+power loss and forced shutdown. Status: stable.
 
 ## Apendice A - Historico de auditoria (obsoleto como especificacao)
 

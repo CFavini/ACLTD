@@ -186,3 +186,53 @@ Foram aplicadas **5 correcoes cirurgicas** fora do nucleo e adicionados **17 tes
 - **Integridade do nucleo vs `origin/main`:** `git diff origin/main -- skill/acltd` = vazio (`''`).
 - **Camada nova (`adapters/reference/run_tests.py` — Windows 11 Python 3.12.10):**
   - `RESULTADO: 71/71 testes aprovados (100.0%), 1 pulados, 18.6s` (unico pulo: `FileSourceTests.test_symlink_refused` no Windows).
+
+---
+
+## Fechamento Fase A (Nucleo) + Fase C (Deep Tech) — Branch `harden/acltd-2.0-core-deeptech`
+
+Partindo de `origin/audit/acltd-2.0-junta` (`d8341b6`, PR #12 ainda `OPEN`), foram fechadas as **4 pendencias do nucleo (`skill/acltd/*`, mantendo 100% stdlib-only + `ctypes`, ASCII e LF)** e implementados os **saltos Deep Tech** no nucleo e na camada de referencia (`adapters/reference/*`, `mcp/*`).
+
+### Mapa de Fechamento (`ID -> Correcao -> Teste -> Status`)
+
+| ID | Camada | Correcao aplicada (arquivo / simbolo) | Teste permanente | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `RED-RBK-06` | Camada nova | `adapters/reference/acltd_reference/adapter.py` (`reconcile_witness` verifica ancestralidade + envia `proof`) | `JuntaRollbackPurpleTests.test_reconcile_witness_refuses_forked_history` (`test_junta_purple.py`) | **FECHADA** |
+| `RED-VLT-02` | Camada nova | `adapters/reference/acltd_reference/vault.py` (`_windows_acl_problem`, `_windows_current_user_sid`) | `JuntaVaultWindowsPurpleTests.test_windows_rejects_foreign_owner_or_everyone_owner` (`test_junta_purple.py`) | **FECHADA** |
+| `RED-VLT-03` | Camada nova | `adapters/reference/acltd_reference/vault.py` (`FileKeySource.provision` atomico `CreateFile` + `SE_DACL_PROTECTED`) | `JuntaVaultWindowsPurpleTests.test_windows_provision_atomic_protected_dacl_no_inherited_users` (`test_junta_purple.py`) | **FECHADA** |
+| `RED-MCP-02` | Camada nova | `mcp/acltd_mcp/server.py` (`acltd_restore_checkpoint` executa `restore(repair=False)` antes de `note_approval`) | `MCPJuntaPurpleTests.test_restore_repair_on_missing_checkpoint_writes_nothing` (`test_mcp_junta_purple.py`) | **FECHADA** |
+| `RED-MCP-03` | Camada nova | `adapter.py` (`write_checkpoint`) e `server.py` (`plan_checkpoint`) recusam `mission_id` divergente | `MCPJuntaPurpleTests.test_write_checkpoint_rejects_foreign_mission_id_before_elicitation` (`test_mcp_junta_purple.py`) | **FECHADA** |
+| `RED-CIP-06` | **Nucleo (Fase A)** | `skill/acltd/scripts/acltd_ledger.py` (`repair_torn_tail` exige `encrypt` se o prefixo tem entradas `encrypted=True`) | `T59_RED_CIP_06_repair_encrypt_required` (`acltd_regression.py`) | **FECHADA** |
+| `RED-LCK-03` | **Nucleo (Fase A)** | `skill/acltd/scripts/acltd_ledger.py` (`_fingerprint` no Windows inclui `_win32_change_time` via `FILE_BASIC_INFO` + `_file_sha256` via `hashlib.file_digest`) | `T60_RED_LCK_03_fingerprint_tamper` (`acltd_regression.py`) | **FECHADA** |
+| `RED-INJ-02` | **Nucleo (Fase A)** | `acltd_checkpoint.py` (whitelist `ALLOWED_STATE_KEYS`/`_FACT_KEYS`/`_TURN_KEYS`, `contains_reserved_marker` NFKC/espacos/homoglyphs, `has_forbidden_controls` ANSI/NUL/BiDi), `acltd_ledger.py` (`approval_text`), `acltd_context_pack.py` | `T61_RED_INJ_02_system_ctrl_and_state_keys` (`acltd_regression.py`) + `test_envelope_keeps_external_action_zero_and_blocks_extra_keys_and_spacing` (`test_mcp_junta_purple.py`) | **FECHADA** |
+| `RED-RBK-07` | **Nucleo (Fase A)** | `skill/acltd/scripts/acltd_ledger.py` (`_head_matches` exige `type(seq) is int`, recusando `bool`) | `T62_RED_RBK_07_expected_head_strict_int` (`acltd_regression.py`) | **FECHADA** |
+| `DEEP-WIN-FSYNC` | **Nucleo (Fase C)** | `skill/acltd/scripts/acltd_ledger.py` (`fsync_directory` -> `_win32_fsync_directory` via `ctypes` `CreateFileW(FILE_FLAG_BACKUP_SEMANTICS) + FlushFileBuffers`, fail-closed) + `SKILL.md` + `PROTOCOLO_ACLTD.md` | `T63_DEEP_win32_dir_fsync` (`acltd_regression.py`) | **FECHADA** |
+| `RED-CIP-04` | **Camada nova (Fase C)** | `adapters/reference/acltd_reference/cipher.py` (`AESGCMSIVCipher` RFC 8452 + key commitment HMAC-SHA256 32B + `key_id` uint32 + `max_invocations` enforcado + `rotate()`) + `vault.py` (`aead_key(key_id)`) | `CipherDeepTechTests.test_nonce_reuse_resistant_aes_gcm_siv`, `test_key_commitment_tamper_rejected`, `test_enforced_invocation_limit_and_key_id_rotation` (`test_deeptech_phase_c.py`) | **FECHADA** |
+| `RED-CIP-03` | **Camada nova (Fase C)** | `cipher.py` (`make_aad` vincula `mission+object_type+seq+kind`) + `adapter.py` (`append`, `write_checkpoint`, `restore_decryptor`, `read_entries`) | `CipherDeepTechTests.test_object_seq_kind_aad_blocks_swap_even_with_forged_core_mac` (`test_deeptech_phase_c.py`) | **FECHADA** |
+| `RED-RBK-08` | **Camada nova (Fase C)** | `adapters/reference/acltd_reference/witness.py` (`RemoteWitnessServer` Ed25519 + `HttpWitnessClient` com pinning anti-rollback + prova de consistencia obrigatoria em `reconcile`) + `adapter.py` | `RemoteWitnessDeepTechTests.test_remote_witness_end_to_end_reconcile_fork_and_tail_truncation` (`test_deeptech_phase_c.py`) | **FECHADA** |
+
+### Justificativa da Escolha Criptografica (Fase C)
+
+- **OBSERVACAO (`DEC-CIP-01`):** Optou-se por **AES-256-GCM-SIV (RFC 8452)** via `cryptography.hazmat.primitives.ciphers.aead.AESGCMSIV` (ja disponivel em `cryptography>=42`, sem nova dependencia no `pyproject.toml`), combinado com **Key Commitment explicito HMAC-SHA256 (32 bytes)** e cabecalho `0x02 || key_id(4B) || nonce(12B) || commit(32B) || ct+tag(16B)`.
+- **INFERENCIA:** AES-GCM-SIV elimina o vazamento catastrofico de `P1 ^ P2` e chave GHASH sob reuso acidental de nonce (ex.: restore de snapshot de VM), enquanto o tag HMAC-SHA256 pre-validado no `key_id`, `nonce` e `aad` entrega *key commitment* estrito que nem AES-GCM nem AES-GCM-SIV puros oferecem sozinhos — sem exigir bibliotecas fora de `cryptography>=42`. O contador enforcado (`max_invocations = 2^32 - 1` padrao) e `rotate()` com derivacao HKDF por `key_id` impedem ultrapassar o limite em runtime.
+
+### Pendencias Remanescentes (fora do codigo fechado aqui)
+
+- **`RED-VLT-04` (`BAIXO`):** Checagem de directory junctions/reparse points em diretorios ancestrais de `key_file` no Windows permanece pendente.
+- **`GRN-04` (`P3`):** Deprecacao `license = { text = "MIT" }` e `packages = []` em `pyproject.toml`; inclusao de `ruff`/`acltd_regression.py` no CI.
+- **Infraestrutura de producao:** `RemoteWitnessServer` continua marcado `reference_only = True` — em producao real deve rodar em host/servico fisicamente separado (ou WORM/Object Lock + quorum + KMS/HSM com identidade criptografica para aprovadores), e o flush de diretorio NTFS depende do suporte do volume/controladora (NTFS local vs SMB/FAT).
+
+### Novo Manifesto e Reconfirmacao Final (Fase A + Fase C)
+
+- **Arquivos do nucleo tocados (`skill/acltd/`):**
+  - `skill/acltd/scripts/acltd_ledger.py`
+  - `skill/acltd/scripts/acltd_checkpoint.py`
+  - `skill/acltd/scripts/acltd_context_pack.py`
+  - `skill/acltd/scripts/acltd_regression.py` (`T59`–`T63`)
+  - `skill/acltd/SKILL.md` e `skill/acltd/references/PROTOCOLO_ACLTD.md`
+  - `skill/acltd/references/selftest_results.json`, `skill/acltd/MANIFEST_SHA256.txt`, `skill/acltd/MANIFEST_SHA256.txt.sha256`
+- **Novo SHA-256 do manifesto (`MANIFEST_SHA256.txt.sha256`):** `98a61195414aee640a0ef7ff48f2f2e3978ec6b4d0fcedd35397635b60040450` (12/12 arquivos).
+- **Verificacao stdlib-only (`skill/acltd/scripts/*.py`):** `third_party: []` (`ctypes` e stdlib).
+- **Evidencia Windows (`tests/evidence/quick-2.0-harden-windows.txt`):** `quick_validate.py` -> `PASS manifesto | 12 arquivos, divergentes: []`, `PASS py_compile | []`, `PASS ascii_ps51 | []`, `PASS selftest | RESULTADO: 66/66 testes aprovados (100.0%)`.
+- **Evidencia Ubuntu clean room (`tests/evidence/quick-2.0-harden-ubuntu.txt`, `reator_craft` Python `3.14.4`):** `quick_validate.py` -> `PASS manifesto | 12 arquivos, divergentes: []`, `PASS py_compile | []`, `PASS ascii_ps51 | []`, `PASS selftest | RESULTADO: 66/66 testes aprovados (100.0%)`, `UBUNTU_PY_COMPILE_OK`.
+- **Evidencia camada nova + Deep Tech (`tests/evidence/reference-adapter-2.0-harden-windows.txt`):** `adapters/reference/run_tests.py` -> `RESULTADO: 76/76 testes aprovados (100.0%), 1 pulados, 10.0s` (unico pulo: `FileSourceTests.test_symlink_refused` no Windows).

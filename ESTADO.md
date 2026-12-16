@@ -74,3 +74,32 @@
 - **OBSERVACAO (DEEP-01):** Fontes verificadas: NIST SP 800-38D (limite 2^32 nonces aleatorios em AES-GCM), RFC 8452 (AES-GCM-SIV), literatura de Key Commitment, Win32 `FlushFileBuffers` + `FILE_FLAG_BACKUP_SEMANTICS`, RFC 9162 e C2SP (`tlog-checkpoint`/`tlog-witness`/`tlog-cosignature`).
 - **OBSERVACAO (VER-01):** Relatorio final emitido em `docs/AUDITORIA-JUNTA-2.0.md`.
 - **INFERENCIA:** Veredito = **ENDURECER ANTES DE AVANCAR** (pelo conjunto de lacunas P0/P1 listadas no relatorio: nucleo 2.0.1 para `RED-CIP-06`, `RED-LCK-03`, `RED-INJ-02`, `RED-RBK-07`, e endurecimento criptografico/durabilidade/witness distribuida antes de novos recursos).
+
+
+---
+
+## F0 — Abertura Fase A (Nucleo) + Fase C (Deep Tech)
+
+- **OBSERVACAO (F0-BRANCH-01):** PR #12 (`audit/acltd-2.0-junta`) ainda `OPEN` (`afde7c2` em `main`, `d8341b6` em `origin/audit/acltd-2.0-junta`). Criado branch `harden/acltd-2.0-core-deeptech` a partir de `origin/audit/acltd-2.0-junta` (`d8341b6`).
+- **OBSERVACAO (F0-PROBE-01):** Probes em Windows 11 confirmaram `cryptography 51.0.1` com `AESGCMSIV` funcional, `CreateFileW(GENERIC_WRITE, FILE_FLAG_BACKUP_SEMANTICS) + FlushFileBuffers` no diretorio NTFS (`ok=True`, `0.26 ms/chamada`, ~0.4s em 1500x) e `hashlib.file_digest` (`0.463 ms` para 390 KB) + `FILE_BASIC_INFO.ChangeTime` para `_fingerprint`.
+- **INFERENCIA:** Ambiente pronto para implementar Fase A no nucleo e Fase C no nucleo e na camada de referencia sem novas dependencias externas.
+
+## FA — Endurecimento do Nucleo (skill/acltd/*)
+
+- **OBSERVACAO (FA-CORE-01):** Endurecidos `acltd_ledger.py` (`RED-CIP-06` obrigatoriedade de `encrypt` em `repair_torn_tail` para ledger cifrado; `RED-LCK-03` `_win32_change_time` + `_file_sha256` no `_fingerprint` Windows; `RED-RBK-07` `type(seq) is int` em `_head_matches`; `RED-INJ-02` `has_forbidden_controls` em `approval_text`), `acltd_checkpoint.py` (`RED-INJ-02` whitelists `ALLOWED_STATE_KEYS`/`_FACT_KEYS`/`_TURN_KEYS`, NFKC/homoglyph/spacing em `contains_reserved_marker`, controles/BiDi recusados) e `acltd_context_pack.py`.
+- **OBSERVACAO (FA-TESTS-01):** Adicionados `T59`–`T62` em `acltd_regression.py`; `acltd_selftest.py` passou `66/66` (`T53` `ratio=1.035`).
+- **INFERENCIA:** As 4 pendencias remanescentes no nucleo (`RED-CIP-06`, `RED-LCK-03`, `RED-INJ-02`, `RED-RBK-07`) estao fechadas mantendo stdlib-only e ASCII puro.
+
+## FC — Saltos Deep Tech (Nucleo + Camada de Referencia)
+
+- **OBSERVACAO (FC-WINFSYNC-01):** `fsync_directory` em `acltd_ledger.py` agora executa `_win32_fsync_directory` via `ctypes` (`CreateFileW` `FILE_FLAG_BACKUP_SEMANTICS` + `FlushFileBuffers`, fail-closed), mantendo o caminho POSIX identico (`T54` e `T63` PASS no Windows e no Ubuntu). Documentacao em `SKILL.md` e `PROTOCOLO_ACLTD.md` atualizada.
+- **OBSERVACAO (FC-CIPHER-01):** `adapters/reference/acltd_reference/cipher.py` migrado para `AESGCMSIVCipher` (RFC 8452) + HMAC-SHA256 key commitment (32B) + `key_id` uint32 + `max_invocations` enforcado + `rotate()` + AAD vinculando `mission+object_type+seq+kind`; `vault.py` adiciona `aead_key(key_id)`.
+- **OBSERVACAO (FC-WITNESS-01):** `witness.py` e `adapter.py` adicionam prova de consistencia em `reconcile`, `RemoteWitnessServer` (assinatura Ed25519) e `HttpWitnessClient` (verificacao Ed25519 + head pinning anti-rollback contra truncamento remoto).
+- **INFERENCIA:** Resolvidos `DEEP-WIN-FSYNC`, `RED-CIP-04`, `RED-CIP-03` e `RED-RBK-08` sem novas dependencias externas em `pyproject.toml`.
+
+## FF — Fechamento, Manifesto e Evidencias
+
+- **OBSERVACAO (FF-VAL-01):** `MANIFEST_SHA256.txt` e `.sha256` regenerados (`98a61195414aee640a0ef7ff48f2f2e3978ec6b4d0fcedd35397635b60040450`).
+- **OBSERVACAO (FF-EVID-01):** Evidencias salvas em `tests/evidence/quick-2.0-harden-windows.txt` (`66/66` PASS), `tests/evidence/quick-2.0-harden-ubuntu.txt` (`66/66` PASS, Python `3.14.4`) e `tests/evidence/reference-adapter-2.0-harden-windows.txt` (`76/76` PASS, 1 pulado, `10.0s`).
+- **OBSERVACAO (FF-STDLIB-01):** AST check em `skill/acltd/scripts/*.py` confirmou `third_party: []`.
+- **INFERENCIA:** Tudo validado em Windows e Ubuntu clean room; pronto para abrir PR em `harden/acltd-2.0-core-deeptech` e aguardar decisao de Favini.
