@@ -103,3 +103,21 @@
 - **OBSERVACAO (FF-EVID-01):** Evidencias salvas em `tests/evidence/quick-2.0-harden-windows.txt` (`66/66` PASS), `tests/evidence/quick-2.0-harden-ubuntu.txt` (`66/66` PASS, Python `3.14.4`) e `tests/evidence/reference-adapter-2.0-harden-windows.txt` (`76/76` PASS, 1 pulado, `10.0s`).
 - **OBSERVACAO (FF-STDLIB-01):** AST check em `skill/acltd/scripts/*.py` confirmou `third_party: []`.
 - **INFERENCIA:** Tudo validado em Windows e Ubuntu clean room; pronto para abrir PR em `harden/acltd-2.0-core-deeptech` e aguardar decisao de Favini.
+
+---
+
+## R21 — Re-Ataque Adversarial ao Nucleo 2.1 (Segundo Par de Olhos)
+
+- **Branch de verificacao:** `verify/reataque-nucleo-2.1` (a partir de `origin/harden/acltd-2.0-core-deeptech` `9a8fdcb`, **zero** mudancas de codigo)
+- **Escopo:** diff `d8341b6..9a8fdcb` (`skill/acltd/scripts/`, `skill/acltd/SKILL.md`, `skill/acltd/references/`, `skill/acltd/MANIFEST_SHA256.txt*`) + passe leve em `mcp/*` e `adapters/reference/*`
+
+- **OBSERVACAO (R21-CROSS-01):** `quick_validate.py` em Windows 11 (`Python 3.12.10`, `EV-WIN-01`) e Ubuntu clean room (`reator_craft` `26.04.1 LTS`, `Python 3.14.4`, `EV-UB-01`) passou `66/66 (100.0%)`, manifesto `12/12` divergentes `[]` (`98a61195414aee640a0ef7ff48f2f2e3978ec6b4d0fcedd35397635b60040450`), `py_compile []`, `ascii_ps51 []`; AST check em 8 scripts do nucleo retornou `third_party: []` em ambas plataformas.
+- **OBSERVACAO (R21-REABLA-01):** `rea inspect-python-pyc` (`ac725ac31cf7`, `EV-REA-01`: `ev_b9a26834...`, `ev_c4afb04a...`) confirmou imports exclusivos stdlib + locais em `.pyc`; `bla audit` (`EV-BLA-01`) reportou `96-98/100` (`TRIVIAL_CLONE`, codigo aberto sem ofuscacao).
+- **OBSERVACAO (R21-FIND-01):** Re-ataque cirurgico no nucleo 2.1 identificou **0 ALTO, 3 MEDIO, 6 BAIXO, 1 INFO** (`docs/REATAQUE-NUCLEO-2.1.md`):
+  - `RE-LCK03-01` (`MEDIO`, `acltd_ledger.py:385-393`): `_file_sha256` restrito ao Windows deixou `_fingerprint` POSIX vulneravel a colisao de `st_ctime_ns` (`198/200` = `99.0%` no `reator_craft`), causando bypass ponta-a-ponta do fast-path `_verified` em `append_entry` (`49/50` em `/dev/shm`; `3/50` em `/tmp` numa corrida anterior).
+  - `RE-INJ02-01` (`MEDIO`, `acltd_ledger.py:483-499`, `acltd_checkpoint.py:19-41`, `acltd_context_pack.py:38-46`): `has_forbidden_controls` usa lista fixa em vez de categoria Unicode (`Cf`/`Cc`), deixando passar BiDi `U+061C`, `U+00AD`, `U+2060`, `U+034F`, `U+E0001`; `contains_reserved_marker` traduz homoglyphs antes de `.upper()`, deixando passar `\u03bf`, `\u03b1`, `\u0405`. Todos entram crus em `ResumeText.system`.
+  - `RE-CIP06-01` (`MEDIO`, `acltd_ledger.py:426-450`, `acltd_checkpoint.py:166-185`): `append_entry(..., encrypt=None)` e `write_checkpoint(..., encrypt=None)` ainda gravam plaintext em ledger ja cifrado (quebra simetria com `repair_torn_tail` e `restore_checkpoint`).
+  - `BAIXO` no nucleo: `RE-CIP06-02` (`encode_data` aceita `b""`), `RE-CIP06-03` (`repair_torn_tail` com `seq=0` rasgado sem `encrypt`), `RE-LCK03-02` (hardlink `os.link` bypassa `ledger_lock` em Windows e Ubuntu), `RE-INJ02-02` (`state["provider"]` sem whitelist), `RE-INJ02-03` (`PROTOCOLO:`/`DADOS RECUPERADOS` fora de `RESERVED_MARKERS`), `RE-FSYNC-01` (`_win32_fsync_directory` aceita arquivo regular como dir_path). `RED-RBK-07` (`type(seq) is int`) fechou `100%` (0 achados). `DEEP-WIN-FSYNC` teve 0 vazamento de handle (`200x delta=0`), fail-closed em dir ausente/junction quebrada e POSIX intacto.
+- **OBSERVACAO (R21-REF-01):** Passe leve na camada nova registrou `RE-MCP-01` (`MEDIO`, `mcp/acltd_mcp/approval.py:69` ainda nao usa `contains_reserved_marker`), `RE-REF-01` (`MEDIO`, `RemoteWitnessServer` sem autenticacao em `POST /v1/heads` e `HttpWitnessClient._pinned` apenas em memoria) e `RE-REF-02` (`BAIXO`, `_invocations` apenas em memoria em `AESGCMSIVCipher`).
+- **OBSERVACAO (R21-CODE-01):** Nenhuma alteracao realizada em `skill/`, `adapters/` ou `mcp/`; apenas `docs/REATAQUE-NUCLEO-2.1.md`, `tests/evidence/reataque-2.1-quick-*.txt` e `ESTADO.md`. Gasto API paga mantido em `US$ 0.00`.
+- **INFERENCIA:** Veredito = **NUCLEO 2.1 NAO LIBERADO PARA SELAR VERSAO — RETORNA PARA ANTY CORRIGIR** (`RE-LCK03-01`, `RE-INJ02-01`, `RE-CIP06-01`, `RE-MCP-01`, `RE-REF-01`). Carimbo verde deliberadamente omitido.
