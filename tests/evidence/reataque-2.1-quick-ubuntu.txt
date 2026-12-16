@@ -1,0 +1,210 @@
+# ACLTD 2.1 Adversarial Re-Attack Evidence (Ubuntu clean room)
+uname: Linux de87bdf09a4d 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 GNU/Linux
+python: Python 3.14.4
+manifest_sha256: 98a61195414aee640a0ef7ff48f2f2e3978ec6b4d0fcedd35397635b60040450  MANIFEST_SHA256.txt
+
+## quick_validate.py (Ubuntu)
+PASS manifesto  | 12 arquivos, divergentes: []
+PASS py_compile  | []
+PASS ascii_ps51  | []
+PASS selftest  | RESULTADO: 66/66 testes aprovados (100.0%)
+{"ok": true, "source": "acltd_quick_validate", "external_action_allowed": false, "requires_approval": true, "approver": "test reviewer", "data": {"steps": [{"step": "manifesto", "ok": true, "detail": "12 arquivos, divergentes: []"}, {"step": "py_compile", "ok": true, "detail": "[]"}, {"step": "ascii_ps51", "ok": true, "detail": "[]"}, {"step": "selftest", "ok": true, "detail": "RESULTADO: 66/66 testes aprovados (100.0%)"}]}}
+
+## AST stdlib check & POSIX re-attack probes (Ubuntu)
+UBUNTU_AST_FILES: ['acltd_campaign.py', 'acltd_checkpoint.py', 'acltd_context_pack.py', 'acltd_ledger.py', 'acltd_legacy.py', 'acltd_regression.py', 'acltd_selftest.py', 'quick_validate.py']
+UBUNTU_AST_THIRD_PARTY: []
+UBUNTU_POSIX_FSYNC: ok=True missing_dir_raised=True file_as_dir_NotADirectoryError=True
+UBUNTU_HARDLINK_LOCK_BYPASS: st_ino_same=True bypass=True same_blocked=True
+UBUNTU_FP_COLLISIONS_RB: 198/200
+UBUNTU_E2E_DEV_SHM: bypassed=49/50 sample={'iter': 0, 'accepted_seq': 2, 'verify_chain_after_ok': False, 'verify_chain_after_err': 'hash adulterado'}
+UBUNTU_E2E_TMP: bypassed=0/50 sample=None
+
+
+## REA/BLA cleanroom checks on 2.1 core (container ac725ac31cf7 / rea-bla-sandbox)
+rea_version: 6.10.1
+bla_version: 3.6.1
+--- rea inspect-python-pyc acltd_ledger ---
+evidence_id: ev_b9a26834f36c0a64e23dc8ad3ba39189a741010cec267dea493b60d5767b0f82
+evidence_format: 2
+subject:
+  identity:
+    kind: file
+    sha256: 6f807c644e528178fdc45a6c30bd8f21db2dfff944d8bb8d0c7736ec7f7fd1f9
+    selection: null
+    format: file
+    architecture: null
+  name: acltd_ledger.cpython-311.pyc
+  local_path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_ledger.cpython-311.pyc
+provider:
+  id: rea-python-pyc
+  name: REA CPython pyc parser
+  version: "1"
+analysis_profile: null
+predicate_type: rea.analysis
+operation: inspect_python_pyc
+parameters:
+  max_file_bytes: 16777216
+  max_objects: 16384
+  max_depth: 64
+  max_string_bytes: 1048576
+  path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_ledger.cpython-311.pyc
+raw_result: null
+normalized_result:
+  artifact:
+    path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_ledger.cpython-311.pyc
+    sha256: 6f807c644e528178fdc45a6c30bd8f21db2dfff944d8bb8d0c7736ec7f7fd1f9
+    bytes: 44149
+  header:
+    magic: 3495
+    python_version: "3.11"
+    code_layout: py311
+    flags: 0
+    hash_based: false
+    check_source: false
+    source_hash_hex: null
+    source_mtime: 1797427740
+    source_size: 24615
+  code_objects[39]:
+    - name: <module>
+      qualname: <module>
+      filename: skill/acltd/scripts/acltd_ledger.py
+      firstlineno: 1
+      argcount: 0
+      posonlyargcount: 0
+      kwonlyargcount: 0
+      nlocals: null
+      stacksize: 8
+      flags: 0
+      names[69]: __doc__,base64,contextlib,contextmanager,ctypes,hashlib,hmac,json,os,sys,threading,time,acltd_legacy,strict_loads,verify_legacy,A
+--- rea inspect-python-pyc acltd_checkpoint ---
+evidence_id: ev_c4afb04a7fc284c2aaa7b1bcafe5f448fd3d6172d856bbca128b6c3203045718
+evidence_format: 2
+subject:
+  identity:
+    kind: file
+    sha256: a703c19f7256107be7994fe70d4491cab156cab6f180f827cfb54d059d0ee6e1
+    selection: null
+    format: file
+    architecture: null
+  name: acltd_checkpoint.cpython-311.pyc
+  local_path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_checkpoint.cpython-311.pyc
+provider:
+  id: rea-python-pyc
+  name: REA CPython pyc parser
+  version: "1"
+analysis_profile: null
+predicate_type: rea.analysis
+operation: inspect_python_pyc
+parameters:
+  max_file_bytes: 16777216
+  max_objects: 16384
+  max_depth: 64
+  max_string_bytes: 1048576
+  path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_checkpoint.cpython-311.pyc
+raw_result: null
+normalized_result:
+  artifact:
+    path: /tmp/acltd-21-rb/skill/acltd/scripts/__pycache__/acltd_checkpoint.cpython-311.pyc
+    sha256: a703c19f7256107be7994fe70d4491cab156cab6f180f827cfb54d059d0ee6e1
+    bytes: 21774
+  header:
+    magic: 3495
+    python_version: "3.11"
+    code_layout: py311
+    flags: 0
+    hash_based: false
+    check_source: false
+    source_hash_hex: null
+    source_mtime: 1797427740
+    source_size: 12608
+  code_objects[19]:
+    - name: <module>
+      qualname: <module>
+      filename: skill/acltd/scripts/acltd_checkpoint.py
+      firstlineno: 1
+      argcount: 0
+      posonlyargcount: 0
+      kwonlyargcount: 0
+      nlocals: null
+      stacksize: 8
+      flags: 0
+      names[50]: __doc__,hashlib,json,os,sys,time,unicodedata,acltd_ledger,append_entry,verify_chain,default_anchor_path,ledge
+--- bla audit ---
+[1m[36m╔══════════════════════════════════════════════════════════════════════════════╗[0m
+[1m[36m║  🛡️  BLA: Blind LLM Agents (bla-agents v3.6.1)                             ║[0m
+[1m[36m║  [33mPoison -> Exhaust -> Hallucinate. Make Reverse Engineering Bankrupt Again.[36m  ║[0m
+[1m[36m╚══════════════════════════════════════════════════════════════════════════════╝[0m
+
+[1mTarget Artifact:[0m    /tmp/acltd-21-rb/skill/acltd/scripts/acltd_ledger.py
+[1mDetected Format:[0m    [36mpython-source[0m (24,615 bytes, sha256: 491a4c2540e9c59b...)
+[1mProtection Status:[0m  [31m[1mUNPROTECTED[0m (REA Exposure Score: [31m98/100[0m)
+[1mREA Examination:[0m    [31mCOMPLETE (100% Exposed to Static Pass)[0m
+[1mObligation Graph:[0m   31 nodes (0 decoy tarpit nodes, 0 chaff manifests)
+
+[1m[35m── Estimated REA + Coding Agent Reconstruction Cost ───────────────────────────[0m
+  • [1mClaude Opus 4 / Claude Code (Deep REA Loop)[0m | Tokens:    21,156 | Calls:  10 | Time:   75s | Cost: [1m$  0.52[0m | [31mTRIVIAL_CLONE[0m
+  • [1mClaude Sonnet 4 / Cursor Agent            [0m | Tokens:    21,156 | Calls:  10 | Time:   48s | Cost: [1m$  0.10[0m | [31mTRIVIAL_CLONE[0m
+  • [1mOpenAI o3 / Codex CLI                     [0m | Tokens:    21,156 | Calls:  10 | Time:   62s | Cost: [1m$  0.32[0m | [31mTRIVIAL_CLONE[0m
+
+[1m[31m⚠️  DANGER: Module "_canon" in acltd_ledger.py is exposed to REA (98/100 exposure). Estimated Claude Code time: 75s, cost: $0.52 to reconstruct. Run "npx bla-agents protect skill/acltd/scripts/acltd_ledger.py" to inject AI Tarpit & Semantic Shield.[0m
+   [1mFix now:[0m [36mnpx bla-agents protect skill/acltd/scripts/acltd_ledger.py[0m
+
+[1mTop Audited Surface Items (6 of 31):[0m
+  [31m[CRITICAL][0m [1m_canon[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_key[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_mac[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_entry_hash[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_authenticate[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_seal[0m (function) — Python function logic and docstrings directly exposed
+[1m[36m╔══════════════════════════════════════════════════════════════════════════════╗[0m
+[1m[36m║  🛡️  BLA: Blind LLM Agents (bla-agents v3.6.1)                             ║[0m
+[1m[36m║  [33mPoison -> Exhaust -> Hallucinate. Make Reverse Engineering Bankrupt Again.[36m  ║[0m
+[1m[36m╚══════════════════════════════════════════════════════════════════════════════╝[0m
+
+[1mTarget Artifact:[0m    /tmp/acltd-21-rb/skill/acltd/scripts/acltd_checkpoint.py
+[1mDetected Format:[0m    [36mpython-source[0m (12,608 bytes, sha256: 3c6f8a6d8458dfb6...)
+[1mProtection Status:[0m  [31m[1mUNPROTECTED[0m (REA Exposure Score: [31m98/100[0m)
+[1mREA Examination:[0m    [31mCOMPLETE (100% Exposed to Static Pass)[0m
+[1mObligation Graph:[0m   8 nodes (0 decoy tarpit nodes, 0 chaff manifests)
+
+[1m[35m── Estimated REA + Coding Agent Reconstruction Cost ───────────────────────────[0m
+  • [1mClaude Opus 4 / Claude Code (Deep REA Loop)[0m | Tokens:    14,836 | Calls:  10 | Time:   75s | Cost: [1m$  0.43[0m | [31mTRIVIAL_CLONE[0m
+  • [1mClaude Sonnet 4 / Cursor Agent            [0m | Tokens:    14,836 | Calls:  10 | Time:   48s | Cost: [1m$  0.09[0m | [31mTRIVIAL_CLONE[0m
+  • [1mOpenAI o3 / Codex CLI                     [0m | Tokens:    14,836 | Calls:  10 | Time:   62s | Cost: [1m$  0.26[0m | [31mTRIVIAL_CLONE[0m
+
+[1m[31m⚠️  DANGER: Module "contains_reserved_marker" in acltd_checkpoint.py is exposed to REA (98/100 exposure). Estimated Claude Code time: 75s, cost: $0.43 to reconstruct. Run "npx bla-agents protect skill/acltd/scripts/acltd_checkpoint.py" to inject AI Tarpit & Semantic Shield.[0m
+   [1mFix now:[0m [36mnpx bla-agents protect skill/acltd/scripts/acltd_checkpoint.py[0m
+
+[1mTop Audited Surface Items (6 of 8):[0m
+  [31m[CRITICAL][0m [1mcontains_reserved_marker[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_state_body[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1m_sha256_text[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mvalidate_state[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1minspect_text[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mwrite_checkpoint[0m (function) — Python function logic and docstrings directly exposed
+[1m[36m╔══════════════════════════════════════════════════════════════════════════════╗[0m
+[1m[36m║  🛡️  BLA: Blind LLM Agents (bla-agents v3.6.1)                             ║[0m
+[1m[36m║  [33mPoison -> Exhaust -> Hallucinate. Make Reverse Engineering Bankrupt Again.[36m  ║[0m
+[1m[36m╚══════════════════════════════════════════════════════════════════════════════╝[0m
+
+[1mTarget Artifact:[0m    /tmp/acltd-21-rb/skill/acltd/scripts/acltd_context_pack.py
+[1mDetected Format:[0m    [36mpython-source[0m (4,675 bytes, sha256: fc09da04f3fda2dc...)
+[1mProtection Status:[0m  [31m[1mUNPROTECTED[0m (REA Exposure Score: [31m96/100[0m)
+[1mREA Examination:[0m    [31mCOMPLETE (100% Exposed to Static Pass)[0m
+[1mObligation Graph:[0m   6 nodes (0 decoy tarpit nodes, 0 chaff manifests)
+
+[1m[35m── Estimated REA + Coding Agent Reconstruction Cost ───────────────────────────[0m
+  • [1mClaude Opus 4 / Claude Code (Deep REA Loop)[0m | Tokens:    10,662 | Calls:  10 | Time:   75s | Cost: [1m$  0.37[0m | [31mTRIVIAL_CLONE[0m
+  • [1mClaude Sonnet 4 / Cursor Agent            [0m | Tokens:    10,662 | Calls:  10 | Time:   48s | Cost: [1m$  0.07[0m | [31mTRIVIAL_CLONE[0m
+  • [1mOpenAI o3 / Codex CLI                     [0m | Tokens:    10,662 | Calls:  10 | Time:   62s | Cost: [1m$  0.22[0m | [31mTRIVIAL_CLONE[0m
+
+[1m[31m⚠️  DANGER: Module "__new__" in acltd_context_pack.py is exposed to REA (96/100 exposure). Estimated Claude Code time: 75s, cost: $0.37 to reconstruct. Run "npx bla-agents protect skill/acltd/scripts/acltd_context_pack.py" to inject AI Tarpit & Semantic Shield.[0m
+   [1mFix now:[0m [36mnpx bla-agents protect skill/acltd/scripts/acltd_context_pack.py[0m
+
+[1mTop Audited Surface Items (6 of 6):[0m
+  [31m[CRITICAL][0m [1m__new__[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mestimate_tokens[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mbuild_resume_text[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mmake_data[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mto_provider_messages[0m (function) — Python function logic and docstrings directly exposed
+  [31m[CRITICAL][0m [1mcanonical_content[0m (function) — Python function logic and docstrings directly exposed

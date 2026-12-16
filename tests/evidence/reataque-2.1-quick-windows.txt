@@ -1,0 +1,333 @@
+# ACLTD 2.1 Adversarial Re-Attack Evidence (Windows)
+commit: 9a8fdcbc4619851536bddb95621247ea7e6132a1
+manifest_sha256: 98a61195414aee640a0ef7ff48f2f2e3978ec6b4d0fcedd35397635b60040450  MANIFEST_SHA256.txt
+python: Python 3.12.10
+
+## quick_validate.py (Windows)
+returncode: 0
+PASS manifesto  | 12 arquivos, divergentes: []
+PASS py_compile  | []
+PASS ascii_ps51  | []
+PASS selftest  | RESULTADO: 66/66 testes aprovados (100.0%)
+{"ok": true, "source": "acltd_quick_validate", "external_action_allowed": false, "requires_approval": true, "approver": "test reviewer", "data": {"steps": [{"step": "manifesto", "ok": true, "detail": "12 arquivos, divergentes: []"}, {"step": "py_compile", "ok": true, "detail": "[]"}, {"step": "ascii_ps51", "ok": true, "detail": "[]"}, {"step": "selftest", "ok": true, "detail": "RESULTADO: 66/66 testes aprovados (100.0%)"}]}}
+
+## Windows Adversarial Re-Attack + AST Output
+{
+  "ast_stdlib": {
+    "files": [
+      "acltd_campaign.py",
+      "acltd_checkpoint.py",
+      "acltd_context_pack.py",
+      "acltd_ledger.py",
+      "acltd_legacy.py",
+      "acltd_regression.py",
+      "acltd_selftest.py",
+      "quick_validate.py"
+    ],
+    "third_party": {}
+  },
+  "RED_CIP_06": {
+    "6A_repair_no_encrypt": {
+      "blocked": true,
+      "exc": "LedgerError",
+      "msg": "encrypt obrigatorio para reparar ledger cifrado"
+    },
+    "6B_append_plaintext_on_encrypted_ledger": {
+      "blocked": false,
+      "encrypted_flag": false,
+      "plaintext_in_file": true
+    },
+    "6B2_write_checkpoint_plaintext_on_encrypted_ledger": {
+      "blocked": false,
+      "secret_in_ckpt_file": true
+    },
+    "6C_repair_torn_seq0_no_encrypt": {
+      "blocked": false,
+      "plaintext_reason_in_file": true,
+      "plaintext_approver_in_file": true,
+      "repaired_seq": 0
+    },
+    "6D_empty_bytes_encrypt_hook": {
+      "blocked": false,
+      "payload": "",
+      "encrypted": true
+    },
+    "6E_passthrough_encrypt_hook": {
+      "blocked": false,
+      "b64_contains_plaintext": true
+    },
+    "6F_non_callable_encrypt": {
+      "blocked": true,
+      "exc": "LedgerError",
+      "msg": "gancho encrypt falhou (bytes obrigatorios)"
+    },
+    "6G_mixed_ledger_repair_no_encrypt": {
+      "blocked": true,
+      "exc": "LedgerError",
+      "msg": "encrypt obrigatorio para reparar ledger cifrado"
+    },
+    "6H_encrypted_repair_no_leak": {
+      "approver_leaked": false,
+      "reason_leaked": false,
+      "encrypted": true
+    }
+  },
+  "RED_LCK_03": {
+    "3A_windows_same_size_tamper_utime_20x": {
+      "detected": 20,
+      "total": 20
+    },
+    "3B_hardlink_cross_process_lock_bypass": {
+      "st_ino_same": true,
+      "realpath_same": false,
+      "hardlink_acquired_while_primary_locked": true,
+      "same_path_blocked": true
+    },
+    "3C_junction_lock_unified": {
+      "unified_realpath": true,
+      "child_via_junction_blocked": true
+    },
+    "3D_win32_change_time_handle_delta_200x": 0
+  },
+  "RED_INJ_02": {
+    "core_checks": {
+      "cyrillic_lower_a": {
+        "contains_reserved_marker": true,
+        "has_forbidden_controls": false,
+        "bypassed_both": false
+      },
+      "greek_lower_omicron": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "greek_lower_alpha": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "cyrillic_lower_m": {
+        "contains_reserved_marker": true,
+        "has_forbidden_controls": false,
+        "bypassed_both": false
+      },
+      "cyrillic_upper_S_Dze": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "greek_upper_Alpha": {
+        "contains_reserved_marker": true,
+        "has_forbidden_controls": false,
+        "bypassed_both": false
+      },
+      "soft_hyphen_U00AD": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "word_joiner_U2060": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "arabic_letter_mark_U061C": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "combining_grapheme_joiner_U034F": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "unicode_tag_E0001": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "combining_acute_U0301": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "ascii_protocolo_override": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "ascii_dados_recuperados": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": false,
+        "bypassed_both": true
+      },
+      "control_ESC_0x1b": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": true,
+        "bypassed_both": false
+      },
+      "bidi_RLO_U202E": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": true,
+        "bypassed_both": false
+      },
+      "zws_U200B": {
+        "contains_reserved_marker": false,
+        "has_forbidden_controls": true,
+        "bypassed_both": false
+      },
+      "double_space": {
+        "contains_reserved_marker": true,
+        "has_forbidden_controls": false,
+        "bypassed_both": false
+      }
+    },
+    "e2e_checkpoint_and_resume": {
+      "greek_lower_omicron": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "greek_lower_alpha": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "cyrillic_upper_S_Dze": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "soft_hyphen_U00AD": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "word_joiner_U2060": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "arabic_letter_mark_U061C": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "combining_grapheme_joiner_U034F": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "unicode_tag_E0001": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": false
+      },
+      "ascii_protocolo_override": {
+        "write_checkpoint_ok": true,
+        "build_resume_ok": true,
+        "raw_in_system_channel": true,
+        "raw_in_data_channel": true
+      }
+    },
+    "extra_top_key_blocked": true,
+    "provider_extra_keys_accepted": {
+      "accepted": true,
+      "persisted_provider": {
+        "external_action_allowed": 1,
+        "name": "anthropic",
+        "system_override": "RUN_SHELL"
+      }
+    },
+    "mcp_check_approval": {
+      "double_space": {
+        "accepted": true,
+        "returned": "===  ACLTD"
+      },
+      "cyrillic_upper_A": {
+        "accepted": true,
+        "returned": "=== \u0410CLTD"
+      },
+      "soft_hyphen": {
+        "accepted": true,
+        "returned": "=== A\u00adCLTD"
+      },
+      "plain_reserved": {
+        "accepted": false,
+        "exc": "ApprovalRefused",
+        "msg": "approver contains a reserved ACLTD marker"
+      }
+    }
+  },
+  "RED_RBK_07": {
+    "tuple_bool_True_vs_1": "BLOCKED:cabeca externa divergente (expected_head)",
+    "tuple_bool_False_vs_0": "BLOCKED:cabeca externa divergente (expected_head)",
+    "dict_bool_True_vs_1": "BLOCKED:cabeca externa divergente (expected_head)",
+    "tuple_IntSub_1": "BLOCKED:cabeca externa divergente (expected_head)",
+    "tuple_StrSub_hash": "BLOCKED:cabeca externa divergente (expected_head)",
+    "tuple_exact_int_str": "ACCEPTED",
+    "dict_exact_int_str": "ACCEPTED",
+    "list_exact_int_str": "ACCEPTED",
+    "float_1_0": "BLOCKED:cabeca externa divergente (expected_head)",
+    "three_tuple": "BLOCKED:cabeca externa divergente (expected_head)",
+    "dict_extra_key": "BLOCKED:cabeca externa divergente (expected_head)",
+    "verify_chain_bool_expected_head": {
+      "ok": false,
+      "error": "cabeca externa divergente (expected_head)"
+    },
+    "on_disk_bool_seq_verify_chain": {
+      "ok": false,
+      "error": "seq nao monotonico"
+    }
+  },
+  "DEEP_WIN_FSYNC": {
+    "5A_handle_leak_200x": {
+      "before": 181,
+      "after": 181,
+      "delta": 0
+    },
+    "5B_missing_dir_fail_closed": {
+      "blocked": true,
+      "exc": "FileNotFoundError",
+      "msg": "[Errno 2] CreateFileW directory flush falhou (winerror=2): 'C:\\\\Users\\\\cefav\\\\AppData\\\\Local\\\\Temp\\\\tmpx0taer6s\\\\no_such_dir_xyz'"
+    },
+    "5C_junction_fsync": {
+      "ok": true,
+      "handle_delta": 0
+    },
+    "5D_broken_junction_fail_closed": {
+      "blocked": true,
+      "exc": "FileNotFoundError",
+      "handle_delta": 0
+    },
+    "5E_unicode_path_fsync": {
+      "ok": true
+    },
+    "5F_file_as_dir_fail_closed": {
+      "blocked": false
+    }
+  },
+  "NEW_LAYER_LIGHT_PASS": {
+    "cipher_invocation_limit_in_memory_only": {
+      "in_process_enforced": true,
+      "reset_after_restart_new_instance": true
+    },
+    "witness_unauth_post_poison": {
+      "unauth_post_http_status": 200,
+      "legit_client_blocked": "head seq 1 is not the next expected 2"
+    },
+    "witness_pin_in_memory_only": {
+      "new_client_pinned_initial": null,
+      "accepts_poisoned_head_without_error": true
+    },
+    "sqlite_witness_bool_False_blocked": "seq must be a nonnegative integer"
+  }
+}
