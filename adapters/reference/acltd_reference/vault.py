@@ -71,9 +71,23 @@ def generate_master() -> str:
 _WIN_TRUSTED = ("S-1-5-18", "S-1-5-32-544")  # LocalSystem, BUILTIN\Administrators
 
 
+def _windows_current_user_sid() -> str:
+    import win32api
+    import win32security
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
+    try:
+        user_sid, _ = win32security.GetTokenInformation(
+            token, win32security.TokenUser)
+    finally:
+        win32api.CloseHandle(token)
+    return win32security.ConvertSidToStringSid(user_sid)
+
+
 def _windows_acl_problem(path: str) -> str | None:
     try:
         import ntsecuritycon
+        import win32api  # noqa: F401
         import win32security
     except ImportError:
         return "pywin32 unavailable: cannot verify NTFS ACL (use KeyringKeySource or a KMS)"
@@ -83,9 +97,17 @@ def _windows_acl_problem(path: str) -> str | None:
     dacl = sd.GetSecurityDescriptorDacl()
     if dacl is None:
         return "NULL DACL grants everyone access"
-    trusted = {win32security.ConvertSidToStringSid(owner), *_WIN_TRUSTED}
+    owner_sid = win32security.ConvertSidToStringSid(owner)
+    trusted = {_windows_current_user_sid(), *_WIN_TRUSTED}
+    if owner_sid not in trusted:
+        return "key file owner %s is not trusted" % owner_sid
     allow_types = {ntsecuritycon.ACCESS_ALLOWED_ACE_TYPE}
-    for name in ("ACCESS_ALLOWED_OBJECT_ACE_TYPE", "ACCESS_ALLOWED_CALLBACK_ACE_TYPE"):
+    for name in (
+        "ACCESS_ALLOWED_OBJECT_ACE_TYPE",
+        "ACCESS_ALLOWED_CALLBACK_ACE_TYPE",
+        "ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE",
+        "ACCESS_ALLOWED_COMPOUND_ACE_TYPE",
+    ):
         if hasattr(ntsecuritycon, name):
             allow_types.add(getattr(ntsecuritycon, name))
     for i in range(dacl.GetAceCount()):
@@ -148,8 +170,17 @@ class FileKeySource:
     def load(self) -> bytes:
         check_key_file(self.path)
         try:
-            with open(self.path, "r", encoding="ascii") as f:
+            if os.name == "nt":
+                with open(self.path, "r", encoding="ascii") as f:
+                    return _decode_master(f.read())
+            fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "r", encoding="ascii") as f:
+                st = os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or (st.st_mode & 0o077):
+                    raise VaultError("key file permissions changed during open")
                 return _decode_master(f.read())
+        except VaultError:
+            raise
         except (OSError, UnicodeDecodeError):
             raise VaultError("key file unreadable") from None
 
@@ -157,18 +188,58 @@ class FileKeySource:
     def provision(path: str) -> str:
         """Create a NEW key file with restricted permissions. Never overwrites."""
         path = os.path.abspath(path)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        os.close(os.open(path, flags, 0o600))
-        # Restrict the empty file BEFORE any secret byte is written to it.
+        payload = (generate_master() + "\n").encode("ascii")
         if os.name == "nt":
-            restrict_windows_acl(path)
+            try:
+                import ntsecuritycon
+                import pywintypes
+                import win32api
+                import win32con
+                import win32file
+                import win32security
+            except ImportError:
+                raise VaultError("pywin32 unavailable: cannot safely provision key file on Windows") from None
+            tok = win32security.OpenProcessToken(
+                win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
+            try:
+                user_sid, _ = win32security.GetTokenInformation(tok, win32security.TokenUser)
+            finally:
+                win32api.CloseHandle(tok)
+            dacl = win32security.ACL()
+            dacl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user_sid)
+            dacl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS,
+                                     win32security.ConvertStringSidToSid("S-1-5-18"))
+            sd = win32security.SECURITY_DESCRIPTOR()
+            sd.Initialize()
+            sd.SetSecurityDescriptorDacl(1, dacl, 0)
+            sd.SetSecurityDescriptorControl(
+                win32security.SE_DACL_PROTECTED, win32security.SE_DACL_PROTECTED)
+            sa = win32security.SECURITY_ATTRIBUTES()
+            sa.SECURITY_DESCRIPTOR = sd
+            sa.bInheritHandle = False
+            open_flags = win32con.FILE_ATTRIBUTE_NORMAL | getattr(
+                win32file, "FILE_FLAG_OPEN_REPARSE_POINT", 0x00200000)
+            try:
+                handle = win32file.CreateFile(
+                    path, win32con.GENERIC_WRITE, 0, sa, win32con.CREATE_NEW, open_flags, None)
+            except pywintypes.error as e:
+                if e.winerror in (80, 183):
+                    raise FileExistsError(path) from None
+                raise VaultError("key file creation failed: " + str(e)) from None
+            try:
+                win32file.WriteFile(handle, payload)
+                win32file.FlushFileBuffers(handle)
+            finally:
+                win32api.CloseHandle(handle)
+        else:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(path, flags, 0o600)
+            try:
+                os.write(fd, payload)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         check_key_file(path)
-        fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
-        try:
-            os.write(fd, (generate_master() + "\n").encode("ascii"))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
         return path
 
 
