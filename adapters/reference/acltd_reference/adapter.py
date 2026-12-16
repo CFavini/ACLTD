@@ -16,6 +16,7 @@ Nothing here grants authority: results keep ``external_action_allowed = 0``.
 """
 from __future__ import annotations
 
+import json
 import os
 from contextlib import contextmanager
 
@@ -106,6 +107,9 @@ class ReferenceAdapter:
                                        lock_timeout=self.lock_timeout)
 
     def write_checkpoint(self, state: dict) -> dict:
+        if isinstance(state, dict) and "mission_id" in state and state["mission_id"] != self.mission_id:
+            raise AdapterError("state mission_id %r does not match adapter mission_id %r"
+                               % (state.get("mission_id"), self.mission_id))
         with self.locked():
             self._require_fresh()
             return checkpoint.write_checkpoint(
@@ -157,6 +161,15 @@ class ReferenceAdapter:
                 raise AdapterError("local ledger invalid: " + str(det.get("error")))
             if det["entries"] == 0:
                 raise AdapterError("empty ledger: nothing to reconcile")
+            try:
+                prev = self.witness.head()
+            except WitnessError as e:
+                raise AdapterError("witness invalid: " + str(e)) from None
+            if prev is not None and det["entries"] > prev[0]:
+                with open(self.ledger_path, "rb") as f:
+                    lines = f.read().splitlines()
+                if len(lines) <= prev[0] or json.loads(lines[prev[0]].decode("ascii")).get("hash") != prev[1]:
+                    raise AdapterError("witness refused reconcile: local ledger forked at witness seq %d" % prev[0])
             try:
                 self.witness.reconcile(det["entries"] - 1, det["head_hash"], approver, reason)
             except WitnessError as e:
