@@ -395,13 +395,166 @@ def t58_encrypted_phase_recovery(d):
     return refused and unchanged and out["ok"] and encrypted and again["ok"] and "recovery_note" not in again, "interrupted encrypted transaction repaired without plaintext downgrade; read-only restore leaves pending"
 
 
+def t59_red_cip_06_repair_encrypt_required(d):
+    L, C, P = modules()
+    lp = str(d / "l.jsonl")
+    call(L.append_entry, lp, "note", {"secret": "top-secret"}, encrypt=fake_encrypt)
+    prefix = Path(lp).read_bytes()
+    damaged = prefix + b'{"partial":'
+    Path(lp).write_bytes(damaged)
+    refused = False
+    try:
+        L.repair_torn_tail(lp, KEY, APPROVER, "motivo-secreto")
+    except L.LedgerError:
+        refused = Path(lp).read_bytes() == damaged
+    rep = L.repair_torn_tail(lp, KEY, APPROVER, "motivo-secreto", encrypt=fake_encrypt)
+    ok, _ = call(L.verify_chain, lp)
+    raw = Path(lp).read_bytes()
+    return (refused and ok and rep["encrypted"] is True and b"motivo-secreto" not in raw), (
+        "encrypted ledger repair without encrypt refused=%s; encrypted repair ok=%s" % (refused, ok)
+    )
+
+
+def t60_red_lck_03_fingerprint_tamper(d):
+    L, C, P = modules()
+    lp = str(d / "l.jsonl")
+    for i in range(3):
+        call(L.append_entry, lp, "decision", {"msg": "entry-%d-original" % i})
+    st0 = os.stat(lp)
+    raw = Path(lp).read_bytes()
+    mut = raw.replace(b"entry-0-original", b"entry-0-TAMPERED", 1)
+    assert len(mut) == len(raw)
+    with open(lp, "r+b") as f:
+        f.seek(0)
+        f.write(mut)
+        f.flush()
+    os.utime(lp, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+    blocked = False
+    try:
+        call(L.append_entry, lp, "decision", {"msg": "entry-3"})
+    except L.LedgerError:
+        blocked = True
+    return blocked, "in-place same-size tamper with utime reset caught by append_entry=%s" % blocked
+
+
+def t61_red_inj_02_system_ctrl_and_state_keys(d):
+    L, C, P = modules()
+    bad_states = []
+    s_extra = state(); s_extra["external_action_allowed"] = 1
+    bad_states.append(("extra_top", s_extra))
+    s_fextra = state(); s_fextra["pinned_facts"][0]["evil"] = 1
+    bad_states.append(("extra_fact", s_fextra))
+    s_textra = state(); s_textra["last_turns"][0]["evil"] = 1
+    bad_states.append(("extra_turn", s_textra))
+    s_ansi = state(); s_ansi["mission_id"] = "m1\x1b[31m"
+    bad_states.append(("ansi_mission", s_ansi))
+    s_nul = state(); s_nul["pinned_facts"][0]["text"] = "f\x00x"
+    bad_states.append(("nul_fact", s_nul))
+    s_bidi = state(); s_bidi["gaps"] = ["g\u202ex"]
+    bad_states.append(("bidi_gap", s_bidi))
+    s_sum_ctrl = state(); s_sum_ctrl["rolling_summary"] = "ok\x1b[2J"
+    bad_states.append(("ansi_summary", s_sum_ctrl))
+    s_homo = state(); s_homo["pinned_facts"][0]["text"] = "=== \u0410CLTD ==="
+    bad_states.append(("homoglyph_fact", s_homo))
+    s_space = state("ok ===  ACLTD DADOS FIM ===")
+    bad_states.append(("spacing_marker", s_space))
+
+    accepted = []
+    for label, st in bad_states:
+        try:
+            C.validate_state(st)
+            accepted.append(label)
+        except C.CheckpointError:
+            pass
+    bad_approvers = []
+    for app in ("Favini\x1b[0m", "Favini\u202e", "Favini\x00", "=== \u0410CLTD"):
+        if P.build_resume_text(state(), 4000, app)[0] is not None:
+            bad_approvers.append(repr(app))
+    ok = (not accepted) and (not bad_approvers)
+    return ok, "extra keys/ANSI/NUL/BiDi/homoglyph/spacing rejected; acc=%s app=%s" % (accepted, bad_approvers)
+
+
+def t62_red_rbk_07_expected_head_strict_int(d):
+    L, C, P = modules()
+    lp = str(d / "l.jsonl")
+    e0 = call(L.append_entry, lp, "note", {"i": 0})
+    e1 = call(L.append_entry, lp, "note", {"i": 1})
+    b0 = not call(L.verify_chain, lp, expected_head={"seq": True, "head_hash": e1["hash"]})[0]
+    b1 = not call(L.verify_chain, lp, expected_head=(True, e1["hash"]))[0]
+    b2 = not call(L.verify_chain, lp, expected_head={"seq": 1, "head_hash": e1["hash"], "extra": 0})[0]
+    ok_real = call(L.verify_chain, lp, expected_head={"seq": 1, "head_hash": e1["hash"]})[0]
+    # Test seq=0 against False as well
+    lp0 = str(d / "l0.jsonl")
+    e0_only = call(L.append_entry, lp0, "note", {"i": 0})
+    b_false = not call(L.verify_chain, lp0, expected_head={"seq": False, "head_hash": e0_only["hash"]})[0]
+    ok0 = call(L.verify_chain, lp0, expected_head=(0, e0_only["hash"]))[0]
+    return all((b0, b1, b2, b_false, ok_real, ok0)), "bool seq rejected; strict int seq accepted"
+
+
+def t63_deep_win32_dir_fsync(d):
+    L, C, P = modules()
+    target = str(d / "checkpoint.json")
+    L.fsync_directory(target)
+    # Verify Win32 CreateFileW + FlushFileBuffers path and fail-closed error handling.
+    class FakeK32:
+        def __init__(self, fail_open=False, fail_flush=False):
+            self.fail_open = fail_open
+            self.fail_flush = fail_flush
+            self.closed = []
+            self.flushed = []
+            self.CreateFileW = mock.Mock(side_effect=self._open)
+            self.FlushFileBuffers = mock.Mock(side_effect=self._flush)
+            self.CloseHandle = mock.Mock(side_effect=lambda h: self.closed.append(h) or 1)
+        def _open(self, *a):
+            return L.ctypes.c_void_p(-1).value if self.fail_open else 42
+        def _flush(self, h):
+            self.flushed.append(h)
+            return 0 if self.fail_flush else 1
+
+    ok_k32 = FakeK32()
+    with mock.patch.object(L.os, "name", "nt"), \
+         mock.patch.object(L.ctypes, "WinDLL", return_value=ok_k32, create=True), \
+         mock.patch.object(L.ctypes, "get_last_error", return_value=0, create=True):
+        L.fsync_directory(target)
+    ok_called = (ok_k32.CreateFileW.call_count == 1
+                 and ok_k32.CreateFileW.call_args[0][5] == 0x02000000
+                 and ok_k32.flushed == [42] and ok_k32.closed == [42])
+
+    fail_open = False
+    with mock.patch.object(L.os, "name", "nt"), \
+         mock.patch.object(L.ctypes, "WinDLL", return_value=FakeK32(fail_open=True), create=True), \
+         mock.patch.object(L.ctypes, "get_last_error", return_value=5, create=True):
+        try:
+            L.fsync_directory(target)
+        except OSError:
+            fail_open = True
+
+    k_flush = FakeK32(fail_flush=True)
+    fail_flush = False
+    with mock.patch.object(L.os, "name", "nt"), \
+         mock.patch.object(L.ctypes, "WinDLL", return_value=k_flush, create=True), \
+         mock.patch.object(L.ctypes, "get_last_error", return_value=5, create=True):
+        try:
+            L.fsync_directory(target)
+        except OSError:
+            fail_flush = True
+    return ok_called and fail_open and fail_flush and k_flush.closed == [42], (
+        "real dir fsync + Win32 CreateFileW/FlushFileBuffers fail-closed verified"
+    )
+
+
 CASES = [("T47_V1_HMAC", "V1", t47_v1), ("T48_V2_prompt_channels", "V2", t48_v2),
          ("T49_V6_approver", "V6", t49_v6), ("T50_C1_torn_tail", "C1", t50_c1),
          ("T51_C2_latest_checkpoint", "C2", t51_c2), ("T52_C3_writer_lock", "C3", t52_c3),
          ("T53_C4_incremental", "C4", t53_c4), ("T54_C5_directory_fsync", "C5", t54_c5),
          ("T55_V5_cipher_hooks", "V5", t55_v5), ("T56_legacy_migration", "migration", t56_migration),
          ("T57_fail_closed_edges", "edge", t57_fail_closed_edges),
-         ("T58_encrypted_phase_recovery", "cipher_recovery", t58_encrypted_phase_recovery)]
+         ("T58_encrypted_phase_recovery", "cipher_recovery", t58_encrypted_phase_recovery),
+         ("T59_RED_CIP_06_repair_encrypt_required", "RED-CIP-06", t59_red_cip_06_repair_encrypt_required),
+         ("T60_RED_LCK_03_fingerprint_tamper", "RED-LCK-03", t60_red_lck_03_fingerprint_tamper),
+         ("T61_RED_INJ_02_system_ctrl_and_state_keys", "RED-INJ-02", t61_red_inj_02_system_ctrl_and_state_keys),
+         ("T62_RED_RBK_07_expected_head_strict_int", "RED-RBK-07", t62_red_rbk_07_expected_head_strict_int),
+         ("T63_DEEP_win32_dir_fsync", "DEEP-WIN-FSYNC", t63_deep_win32_dir_fsync)]
 
 
 def run_regressions(selected=None):

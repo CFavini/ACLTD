@@ -19,7 +19,7 @@ class CipherUnitTests(unittest.TestCase):
         b1, b2 = self.c.encrypt(pt), self.c.encrypt(pt)
         self.assertNotEqual(b1, b2)
         self.assertEqual(self.c.decrypt(b1), pt)
-        self.assertEqual(len(b1), 1 + 12 + len(pt) + 16)
+        self.assertEqual(len(b1), 1 + 4 + 12 + 32 + len(pt) + 16)
         self.assertTrue(AESGCMCipher.reference_only)
 
     def test_any_bit_flip_rejected(self):
@@ -38,7 +38,7 @@ class CipherUnitTests(unittest.TestCase):
             AESGCMCipher(self.key, context=b"mission-b").decrypt(blob)
 
     def test_malformed_inputs_and_key_size(self):
-        for bad in (b"", b"\x01" + b"\x00" * 10, b"\x02" + b"\x00" * 40):
+        for bad in (b"", b"\x02" + b"\x00" * 10, b"\x03" + b"\x00" * 70):
             with self.assertRaises(CipherError):
                 self.c.decrypt(bad)
         with self.assertRaises(CipherError):
@@ -67,9 +67,8 @@ class CipherWithCoreTests(unittest.TestCase):
         entry = json.loads(raw.splitlines()[-1])
         self.assertTrue(entry["encrypted"])
         blob = base64.b64decode(entry["payload"], validate=True)
-        self.assertEqual(blob[:1], b"\x01")
-        entries = ledger.last_entries_of_kind(self.m.ledger, "decision", key=self.a._key,
-                                              decrypt=self.a.cipher.decrypt)
+        self.assertEqual(blob[:1], b"\x02")
+        entries = self.a.read_entries("decision")
         self.assertEqual(entries[-1]["payload"], {"text": refhelpers.SECRET_FACT})
 
     def test_checkpoint_state_encrypted_and_restored(self):

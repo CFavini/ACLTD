@@ -1,38 +1,35 @@
-"""REFERENCE external witness for the ACLTD ``on_head`` / ``expected_head`` contract.
+"""REFERENCE external witnesses for the ACLTD ``on_head`` / ``expected_head`` contract.
 
-Why it exists: authenticated local files cannot detect a *complete*, authentic,
-older ledger + anchor + checkpoint set restored from backup (whole-set
-rollback). The core exposes two hooks for this; the witness implements them:
+Includes:
 
-* ``on_head(seq, head_hash)``: the core calls it after each durable local
-  append (under the ledger lock). The witness appends one signed row.
-* ``expected_head()``: returns the last trusted ``{"seq", "head_hash"}`` to
-  pass as ``expected_head=`` to ``verify_chain`` / ``restore_checkpoint``,
-  which then refuse any ledger whose head differs.
-
-Storage: one SQLite table per database, append-only (UPDATE/DELETE blocked by
-triggers), rows chained per stream with HMAC-SHA256 under a witness key that is
-separate from the ledger key. Heads must be contiguous: the first head of a
-stream is seq 0 and every later head is exactly ``last + 1``. Anything else is
-refused, so the core reports ``on_head falhou`` and the caller must stop.
-
-TRUST ASSUMPTION (read before using): the witness only helps if an attacker who
-can restore old ACLTD files CANNOT also roll back this database and its key.
-A local SQLite file next to the ledger, in the same backup, gives no protection
-against that attacker. Truncating the newest witness rows is not detectable
-from the witness alone. In production put the witness in a different trust
-domain: a separate host/service, WORM/object-lock storage, a transparency log
-or a database with its own access control and backups.
+* ``SQLiteWitness``: local signed append-only SQLite log (reference only;
+  vulnerable to tail truncation if placed in the same trust/backup domain).
+* ``RemoteWitnessServer`` & ``HttpWitnessClient`` (Fase C Deep Tech): separate
+  trust-domain witness service with Ed25519 cosignatures, mandatory consistency
+  proofs on reconcile, and client-side anti-rollback head pinning.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import re
 import sqlite3
+import threading
 import time
 from typing import Callable
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
 GENESIS = "0" * 64
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -72,6 +69,33 @@ def _one_line(value, field):
     if not isinstance(value, str) or not value.strip() or any(c in value for c in _LINE_BREAKS):
         raise WitnessError(field + " required, single line")
     return value
+
+
+def _verify_consistency_proof(last_seq: int, last_hash: str, seq: int,
+                              head_hash: str, proof: list[dict]) -> None:
+    """Verify contiguous hash-chain ancestry from (last_seq, last_hash) to (seq, head_hash)."""
+    if not isinstance(proof, list) or len(proof) < 2:
+        raise WitnessError("consistency proof invalid (fork or gap)")
+    first = proof[0]
+    if (not isinstance(first, dict) or type(first.get("seq")) is not int
+            or first.get("seq") != last_seq or first.get("hash") != last_hash):
+        raise WitnessError("consistency proof invalid: anchor mismatch (fork)")
+    prev_seq = last_seq
+    prev_hash = last_hash
+    for link in proof[1:]:
+        if not isinstance(link, dict):
+            raise WitnessError("consistency proof invalid: malformed link")
+        l_seq = link.get("seq")
+        l_prev = link.get("prev_hash")
+        l_hash = link.get("hash")
+        if (type(l_seq) is not int or l_seq != prev_seq + 1
+                or l_prev != prev_hash
+                or not isinstance(l_hash, str) or not _HEX64.match(l_hash)):
+            raise WitnessError("consistency proof invalid (fork or gap)")
+        prev_seq = l_seq
+        prev_hash = l_hash
+    if prev_seq != seq or prev_hash != head_hash:
+        raise WitnessError("consistency proof invalid: target head mismatch")
 
 
 class SQLiteWitness:
@@ -128,7 +152,8 @@ class SQLiteWitness:
             prev_mac, prev_seq = row["mac"], row["seq"]
         return rows
 
-    def _append(self, seq, head_hash, kind, approver=None, reason=None, require_next=True):
+    def _append(self, seq, head_hash, kind, approver=None, reason=None,
+                require_next=True, proof=None, require_proof=False):
         if type(seq) is not int or seq < 0:
             raise WitnessError("seq must be a nonnegative integer")
         if not isinstance(head_hash, str) or not _HEX64.match(head_hash):
@@ -142,8 +167,13 @@ class SQLiteWitness:
                 wanted = 0 if last is None else last["seq"] + 1
                 if seq != wanted:
                     raise WitnessError("head seq %d is not the next expected %d" % (seq, wanted))
-            elif last is not None and seq <= last["seq"]:
-                raise WitnessError("reconcile cannot move the witness backwards")
+            elif last is not None:
+                if seq <= last["seq"]:
+                    raise WitnessError("reconcile cannot move the witness backwards")
+                if require_proof and proof is None:
+                    raise WitnessError("consistency proof required for reconcile")
+                if proof is not None:
+                    _verify_consistency_proof(last["seq"], last["head_hash"], seq, head_hash, proof)
             body = {"stream": self.stream, "seq": seq, "head_hash": head_hash, "kind": kind,
                     "approver": approver, "reason": reason,
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -153,6 +183,7 @@ class SQLiteWitness:
                 " VALUES (:stream, :seq, :head_hash, :kind, :approver, :reason, :ts, :prev_mac, :mac)",
                 dict(body, mac=self._mac(body)))
             db.execute("COMMIT")
+            return body
         except BaseException:
             if db.in_transaction:
                 db.execute("ROLLBACK")
@@ -179,15 +210,16 @@ class SQLiteWitness:
         return None if head is None else {"seq": head[0], "head_hash": head[1]}
 
     # -- human-gated maintenance -----------------------------------------
-    def reconcile(self, seq: int, head_hash: str, approver: str, reason: str) -> None:
+    def reconcile(self, seq: int, head_hash: str, approver: str, reason: str,
+                  *, proof: list[dict] | None = None, require_proof: bool = False) -> None:
         """Record a head after an ``on_head`` failure or enrolment of an existing ledger.
 
-        Only moves forward. The caller must have fully verified the local ledger
-        and obtained the human decision; ``approver`` and ``reason`` are audit
-        text, not proof of identity.
+        Only moves forward. When ``proof`` is provided (or ``require_proof=True``),
+        verifies full hash-chain ancestry from the prior witnessed head.
         """
         self._append(seq, head_hash, "reconcile", _one_line(approver, "approver"),
-                     _one_line(reason, "reason"), require_next=False)
+                     _one_line(reason, "reason"), require_next=False,
+                     proof=proof, require_proof=require_proof)
 
     def history(self) -> list[dict]:
         db = self._connect()
@@ -196,3 +228,245 @@ class SQLiteWitness:
                     for r in self._verified(db)]
         finally:
             db.close()
+
+
+# -------------------------------------------- separate trust-domain witness
+
+class RemoteWitnessServer:
+    """Reference HTTP witness in a separate trust domain with Ed25519 cosignatures."""
+
+    reference_only = True
+
+    def __init__(
+        self,
+        db_path: str,
+        *,
+        signing_key: Ed25519PrivateKey | None = None,
+        witness_hmac_key: bytes | None = None,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        witness_id: str = "acltd-witness-v1",
+    ):
+        self.db_path = db_path
+        self._priv = signing_key or Ed25519PrivateKey.generate()
+        self.public_key_bytes = self._priv.public_key().public_bytes_raw()
+        self._hmac_key = witness_hmac_key or os.urandom(32)
+        self.host = host
+        self.port = port
+        self.witness_id = _one_line(witness_id, "witness_id")
+        self._lock = threading.Lock()
+        self._httpd: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.url: str = ""
+
+    def _witness(self, stream: str) -> SQLiteWitness:
+        return SQLiteWitness(self.db_path, stream, self._hmac_key)
+
+    def _sign_head(self, stream: str, seq: int, head_hash: str, ts: str) -> dict:
+        payload = {
+            "witness_id": self.witness_id,
+            "stream": stream,
+            "seq": seq,
+            "head_hash": head_hash,
+            "ts": ts,
+        }
+        sig = self._priv.sign(_canon(payload))
+        return dict(payload, sig=base64.b64encode(sig).decode("ascii"))
+
+    def start(self) -> "RemoteWitnessServer":
+        srv_ref = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def _send(self, code: int, obj: dict) -> None:
+                body = _canon(obj)
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _read_json(self) -> dict:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 4 * 1024 * 1024:
+                    raise WitnessError("invalid request body length")
+                raw = self.rfile.read(length)
+                data = json.loads(raw.decode("utf-8"))
+                if not isinstance(data, dict):
+                    raise WitnessError("request body must be a JSON object")
+                return data
+
+            def do_GET(self):
+                if not self.path.startswith("/v1/heads/"):
+                    self._send(404, {"ok": False, "error": "not found"})
+                    return
+                stream = urllib.parse.unquote(self.path[len("/v1/heads/"):])
+                try:
+                    with srv_ref._lock:
+                        w = srv_ref._witness(stream)
+                        hist = w.history()
+                        if not hist:
+                            self._send(200, {"ok": True, "head": None})
+                        else:
+                            last = hist[-1]
+                            self._send(200, {
+                                "ok": True,
+                                "head": srv_ref._sign_head(stream, last["seq"], last["head_hash"], last["ts"]),
+                            })
+                except WitnessError as e:
+                    self._send(409, {"ok": False, "error": str(e)})
+
+            def do_POST(self):
+                try:
+                    data = self._read_json()
+                    stream = data.get("stream")
+                    seq = data.get("seq")
+                    head_hash = data.get("head_hash")
+                    with srv_ref._lock:
+                        w = srv_ref._witness(stream)
+                        if self.path == "/v1/heads":
+                            body = w._append(seq, head_hash, "head")
+                        elif self.path == "/v1/reconcile":
+                            approver = _one_line(data.get("approver"), "approver")
+                            reason = _one_line(data.get("reason"), "reason")
+                            proof = data.get("proof")
+                            body = w._append(
+                                seq, head_hash, "reconcile", approver, reason,
+                                require_next=False, proof=proof, require_proof=True,
+                            )
+                        else:
+                            self._send(404, {"ok": False, "error": "not found"})
+                            return
+                        signed = srv_ref._sign_head(stream, body["seq"], body["head_hash"], body["ts"])
+                        self._send(200, {"ok": True, "head": signed})
+                except (WitnessError, ValueError, TypeError) as e:
+                    self._send(409, {"ok": False, "error": str(e)})
+
+        self._httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        actual_host, actual_port = self._httpd.server_address
+        self.url = f"http://{actual_host}:{actual_port}"
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def close(self) -> None:
+        if self._httpd is not None:
+            self._httpd.shutdown()
+            self._httpd.server_close()
+            self._httpd = None
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+            self._thread = None
+
+    def __enter__(self) -> "RemoteWitnessServer":
+        return self.start()
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+
+class HttpWitnessClient:
+    """Client for a separate-domain witness with Ed25519 verification & head pinning."""
+
+    reference_only = True
+
+    def __init__(
+        self,
+        base_url: str,
+        stream: str,
+        public_key_bytes: bytes,
+        *,
+        timeout: float = 5.0,
+        witness_id: str | None = None,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.stream = _one_line(stream, "stream")
+        self._pub = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+        self.timeout = timeout
+        self._witness_id = witness_id
+        self._pinned: tuple[int, str] | None = None
+        self._lock = threading.Lock()
+
+    def __repr__(self) -> str:
+        return "HttpWitnessClient(%r, stream=%r)" % (self.base_url, self.stream)
+
+    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+        data = None if body is None else _canon(body)
+        headers = {"Content-Type": "application/json"} if data is not None else {}
+        req = urllib.request.Request(self.base_url + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            try:
+                err_obj = json.loads(raw)
+                raise WitnessError(err_obj.get("error", raw)) from None
+            except ValueError:
+                raise WitnessError("witness HTTP error %d" % e.code) from None
+        except Exception as e:
+            raise WitnessError("witness unreachable: " + str(e)) from None
+
+    def _verify_signed(self, signed: dict | None) -> tuple[int, str] | None:
+        with self._lock:
+            if signed is None:
+                if self._pinned is not None:
+                    raise WitnessError(
+                        "witness rollback/truncation detected against pinned seq %d" % self._pinned[0]
+                    )
+                return None
+            if not isinstance(signed, dict):
+                raise WitnessError("invalid witness response")
+            sig_b64 = signed.get("sig")
+            if not isinstance(sig_b64, str):
+                raise WitnessError("invalid witness cosignature")
+            try:
+                payload = {
+                    "witness_id": signed["witness_id"],
+                    "stream": signed["stream"],
+                    "seq": signed["seq"],
+                    "head_hash": signed["head_hash"],
+                    "ts": signed["ts"],
+                }
+                sig = base64.b64decode(sig_b64, validate=True)
+                self._pub.verify(sig, _canon(payload))
+            except (KeyError, ValueError, InvalidSignature):
+                raise WitnessError("invalid witness cosignature") from None
+            if payload["stream"] != self.stream:
+                raise WitnessError("witness stream mismatch")
+            if self._witness_id is not None and payload["witness_id"] != self._witness_id:
+                raise WitnessError("witness identity mismatch")
+            if self._pinned is not None:
+                if payload["seq"] < self._pinned[0]:
+                    raise WitnessError("witness rollback detected against pinned head")
+                if payload["seq"] == self._pinned[0] and payload["head_hash"] != self._pinned[1]:
+                    raise WitnessError("witness equivocation detected against pinned head")
+            self._witness_id = payload["witness_id"]
+            self._pinned = (payload["seq"], payload["head_hash"])
+            return payload["seq"], payload["head_hash"]
+
+    def on_head(self, seq: int, head_hash: str) -> None:
+        resp = self._request("POST", "/v1/heads", {"stream": self.stream, "seq": seq, "head_hash": head_hash})
+        self._verify_signed(resp.get("head"))
+
+    def head(self) -> tuple[int, str] | None:
+        resp = self._request("GET", "/v1/heads/" + urllib.parse.quote(self.stream, safe=""))
+        return self._verify_signed(resp.get("head"))
+
+    def expected_head(self) -> dict | None:
+        h = self.head()
+        return None if h is None else {"seq": h[0], "head_hash": h[1]}
+
+    def reconcile(self, seq: int, head_hash: str, approver: str, reason: str,
+                  *, proof: list[dict] | None = None) -> None:
+        resp = self._request("POST", "/v1/reconcile", {
+            "stream": self.stream,
+            "seq": seq,
+            "head_hash": head_hash,
+            "approver": _one_line(approver, "approver"),
+            "reason": _one_line(reason, "reason"),
+            "proof": proof,
+        })
+        self._verify_signed(resp.get("head"))

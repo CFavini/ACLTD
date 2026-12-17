@@ -5,14 +5,40 @@ import json
 import os
 import sys
 import time
+import unicodedata
 from acltd_ledger import (append_entry, verify_chain, default_anchor_path,
     ledger_lock, LedgerError, LedgerBusy, strict_loads, _key, _seal,
-    _authenticate, atomic_write, encode_data, decode_data, _read_entries)
+    _authenticate, atomic_write, encode_data, decode_data, _read_entries,
+    has_forbidden_controls)
 
 RESERVED_MARKERS = ("=== ACLTD", "[FATOS FIXOS", "[GAPS", "[RESUMO",
                     "[QUESTOES", "[ULTIMOS TURNOS")
 LINE_BREAKS = "\r\n\v\f\x85\u2028\u2029"
 KNOWN_CKPT_SCHEMAS = ("acltd-ckpt-2.0",)
+_COMPACT_MARKERS = tuple(m.replace(" ", "") for m in RESERVED_MARKERS)
+_HOMOGLYPHS = str.maketrans({
+    "\u0391": "A", "\u0410": "A", "\u0430": "A",
+    "\u0412": "B",
+    "\u03a1": "P", "\u0420": "P", "\u0440": "P",
+    "\u0395": "E", "\u0415": "E", "\u0435": "E",
+    "\u041a": "K", "\u043a": "K", "\u039a": "K",
+    "\u039c": "M", "\u041c": "M",
+    "\u039d": "H", "\u041d": "H",
+    "\u039f": "O", "\u041e": "O", "\u043e": "O",
+    "\u0421": "C", "\u0441": "C",
+    "\u03a4": "T", "\u0422": "T", "\u0442": "T",
+    "\u0406": "I", "\u0456": "I", "\u0399": "I",
+    "\u0425": "X", "\u0445": "X", "\u03a7": "X",
+    "\u0423": "Y", "\u03a5": "Y",
+})
+
+
+def contains_reserved_marker(value):
+    norm = unicodedata.normalize("NFKC", value).translate(_HOMOGLYPHS).upper()
+    collapsed = " ".join(norm.split())
+    compact = "".join(norm.split())
+    return (any(m in collapsed for m in RESERVED_MARKERS)
+            or any(m in compact for m in _COMPACT_MARKERS))
 
 
 class CheckpointError(Exception):
@@ -32,6 +58,9 @@ def _sha256_text(text):
 
 REQUIRED_KEYS = ["mission_id", "pinned_facts", "rolling_summary",
                  "last_turns", "open_questions", "gaps", "provider"]
+ALLOWED_STATE_KEYS = frozenset(REQUIRED_KEYS)
+_FACT_KEYS = frozenset(("text", "source"))
+_TURN_KEYS = frozenset(("role", "text"))
 ALLOWED_PROVIDERS = ["anthropic", "openai", "lmstudio", "ollama",
                      "tencent", "nous"]
 
@@ -44,6 +73,9 @@ def validate_state(state):
     for k in REQUIRED_KEYS:
         if k not in state:
             problems.append("chave obrigatoria ausente: " + k)
+    extra_top = sorted(str(k) for k in state.keys() if k not in ALLOWED_STATE_KEYS)
+    if extra_top:
+        problems.append("chaves nao permitidas no estado: " + ",".join(extra_top))
     if not (isinstance(state.get("mission_id"), str) and
             state.get("mission_id").strip()):
         problems.append("mission_id invalido")
@@ -57,6 +89,9 @@ def validate_state(state):
         if not isinstance(fact, dict):
             problems.append("pinned_fact[%d] nao e objeto" % i)
             continue
+        extra_f = sorted(str(k) for k in fact.keys() if k not in _FACT_KEYS)
+        if extra_f:
+            problems.append("pinned_fact[%d] chaves extras: %s" % (i, ",".join(extra_f)))
         text = fact.get("text")
         source = fact.get("source")
         if not (isinstance(text, str) and text.strip()):
@@ -71,6 +106,9 @@ def validate_state(state):
         if not isinstance(turn, dict):
             problems.append("last_turns[%d] nao e objeto" % i)
             continue
+        extra_t = sorted(str(k) for k in turn.keys() if k not in _TURN_KEYS)
+        if extra_t:
+            problems.append("last_turns[%d] chaves extras: %s" % (i, ",".join(extra_t)))
         role = turn.get("role")
         text = turn.get("text")
         if role not in ("user", "assistant"):
@@ -95,9 +133,10 @@ def validate_state(state):
             problems.append("provider.name invalido: " + str(pname))
     def inspect_text(value):
         if isinstance(value, str):
-            upper = value.upper()
-            if any(marker in upper for marker in RESERVED_MARKERS):
+            if contains_reserved_marker(value):
                 problems.append("marcador ACLTD reservado no texto")
+            if has_forbidden_controls(value, allow_newlines=True):
+                problems.append("caractere de controle ou bidi proibido no texto")
         elif isinstance(value, dict):
             for k, v in value.items():
                 inspect_text(k)
@@ -116,8 +155,10 @@ def validate_state(state):
             single_lines.extend([fact.get("text", ""), fact.get("source", "")])
     if isinstance(state.get("gaps"), list):
         single_lines.extend(state["gaps"])
-    if any(isinstance(v, str) and any(c in v for c in LINE_BREAKS) for v in single_lines):
-        problems.append("missao, fatos fixos, fontes e lacunas devem ter uma linha")
+    if any(isinstance(v, str) and (any(c in v for c in LINE_BREAKS)
+                                   or has_forbidden_controls(v, allow_newlines=False))
+           for v in single_lines):
+        problems.append("missao, fatos fixos, fontes e lacunas devem ter uma linha sem controles")
     if problems:
         raise CheckpointError("estado invalido: " + "; ".join(problems))
 

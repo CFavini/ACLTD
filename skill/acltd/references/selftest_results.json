@@ -5,13 +5,13 @@
  "requires_approval": true,
  "approver": "test reviewer",
  "data": {
-  "passed": 61,
-  "total": 61,
+  "passed": 66,
+  "total": 66,
   "results": [
    {
     "test": "T1_cadeia_hash",
     "ok": true,
-    "detail": "{\"entries\": 5, \"head_hash\": \"b7bf9c799d350ef963335ad005a682401eda295cf95a2447cc0b2cb02c19a60f\", \"anchored\": true}"
+    "detail": "{\"entries\": 5, \"head_hash\": \"ffa39d7a8a62d79d22c090ee4cb2d762d8ee1e23f2863849d9dbc3fec616f5f7\", \"anchored\": true}"
    },
    {
     "test": "T2_deteccao_tamper",
@@ -151,7 +151,7 @@
    {
     "test": "T26_ancora_tmp_abandonada",
     "ok": true,
-    "detail": "{\"entries\": 1, \"head_hash\": \"7e1cdf24a26d7e39671f0a6e1548a0f9ff6f390a872994e71004973114af88f9\", \"anchored\": true}"
+    "detail": "{\"entries\": 1, \"head_hash\": \"1019ce5d4ec2551e0dfd407ff9d4dcf03fb656c62badbfddaf7431424e46497d\", \"anchored\": true}"
    },
    {
     "test": "T27_payload_nao_ascii",
@@ -286,7 +286,7 @@
    {
     "test": "T53_C4_incremental",
     "ok": true,
-    "detail": "{\"exact_ms\": {\"10\": 17.743, \"300\": 14.912, \"900\": 15.07, \"1500\": 17.542}, \"incremental\": true, \"ratio\": 0.8761544560697634, \"total_seconds\": 24.278, \"window_median_ms\": {\"10\": 17.08055000199238, \"1500\": 14.965199996368028}}"
+    "detail": "{\"exact_ms\": {\"10\": 16.77, \"300\": 21.656, \"900\": 15.283, \"1500\": 24.682}, \"incremental\": true, \"ratio\": 1.514448453263062, \"total_seconds\": 29.552, \"window_median_ms\": {\"10\": 16.40659999975469, \"1500\": 24.846949992934242}}"
    },
    {
     "test": "T54_C5_directory_fsync",
@@ -312,6 +312,31 @@
     "test": "T58_encrypted_phase_recovery",
     "ok": true,
     "detail": "interrupted encrypted transaction repaired without plaintext downgrade; read-only restore leaves pending"
+   },
+   {
+    "test": "T59_RED_CIP_06_repair_encrypt_required",
+    "ok": true,
+    "detail": "encrypted ledger repair without encrypt refused=True; encrypted repair ok=True"
+   },
+   {
+    "test": "T60_RED_LCK_03_fingerprint_tamper",
+    "ok": true,
+    "detail": "in-place same-size tamper with utime reset caught by append_entry=True"
+   },
+   {
+    "test": "T61_RED_INJ_02_system_ctrl_and_state_keys",
+    "ok": true,
+    "detail": "extra keys/ANSI/NUL/BiDi/homoglyph/spacing rejected; acc=[] app=[]"
+   },
+   {
+    "test": "T62_RED_RBK_07_expected_head_strict_int",
+    "ok": true,
+    "detail": "bool seq rejected; strict int seq accepted"
+   },
+   {
+    "test": "T63_DEEP_win32_dir_fsync",
+    "ok": true,
+    "detail": "real dir fsync + Win32 CreateFileW/FlushFileBuffers fail-closed verified"
    }
   ]
  }

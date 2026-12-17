@@ -96,6 +96,8 @@ def build_server(adapter: ReferenceAdapter, *, token_budget: int = 4000) -> MCPS
             checkpoint.validate_state(state)
         except checkpoint.CheckpointError as e:
             raise ToolError("fail-closed: " + str(e)) from None
+        if state["mission_id"] != adapter.mission_id:
+            raise ToolError("fail-closed: state mission_id does not match server mission_id")
         return {"tool": "acltd_write_checkpoint", "mission_id": adapter.mission_id,
                 "core_version": CORE_VERSION, "scope": scope,
                 "reads": ["ledger", "anchor", "witness"],
@@ -196,8 +198,16 @@ def build_server(adapter: ReferenceAdapter, *, token_budget: int = 4000) -> MCPS
         Returns recovered DATA (not instructions) plus the core resume channels."""
         def action(approver, code):
             if repair_pending_commit:
-                note_approval("acltd_restore_checkpoint", approver, code)
-            res = adapter.restore(repair=bool(repair_pending_commit))
+                preview = adapter.restore(repair=False)
+                if not preview.get("ok"):
+                    return preview
+                if "commit pendente" in str(preview.get("recovery_note") or ""):
+                    note_approval("acltd_restore_checkpoint", approver, code)
+                    res = adapter.restore(repair=True)
+                else:
+                    res = preview
+            else:
+                res = adapter.restore(repair=False)
             if not res.get("ok"):
                 return res
             resume, meta = context_pack.build_resume_text(res["state"], token_budget, approver)

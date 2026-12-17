@@ -139,8 +139,7 @@ class AdapterFlowTests(unittest.TestCase):
         self.assertTrue(rw["ok"], rw)
         self.assertIn("commit reparado", rw["recovery_note"])
         self.assertEqual(self.a.witness.expected_head()["seq"], before["seq"] + 1)
-        commits = ledger.last_entries_of_kind(self.m.ledger, "checkpoint_commit", key=self.a._key,
-                                              decrypt=self.a.cipher.decrypt)
+        commits = self.a.read_entries("checkpoint_commit")
         self.assertTrue(commits[-1]["encrypted"])
         self.assertEqual(commits[-1]["payload"]["repair"], 1)
         self.assertTrue(self.a.verify()["ok"])
